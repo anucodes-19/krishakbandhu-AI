@@ -39,9 +39,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
     session,
+    registeredFarmers,
+    registryError,
     memory,
     configStatus,
     loginDemoFarmer,
+    loginExistingFarmer,
     createCustomFarmer,
     logout,
     seedSyntheticDemo,
@@ -56,21 +59,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [newCrop, setNewCrop] = useState("আমন ধান");
   const [newPlot, setNewPlot] = useState("বাড়ির পাশের জমি");
   const [creating, setCreating] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
     setCreating(true);
+    setModalError(null);
     try {
-      await createCustomFarmer({
+      const result = await createCustomFarmer({
         name: newName.trim(),
         village: newVillage.trim() || "নতুন গ্রাম",
         districtId: newDistrict,
         crop: newCrop.trim() || "আমন ধান",
         plotName: newPlot.trim() || "প্রধান জমি",
       });
+      if (!result.ok) {
+        setModalError(result.error ?? "নতুন কৃষক প্রোফাইল তৈরি করা যায়নি।");
+        return;
+      }
       setNewName("");
       setNewVillage("");
+      setModalError(null);
       setSwitcherOpen(false);
     } finally {
       setCreating(false);
@@ -247,29 +257,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area */}
       <div className="w-full min-h-screen lg:pl-64 flex flex-col min-w-0">
-        {/* Compact Status Banner when API keys aren't configured */}
-        {configStatus && (!configStatus.geniffyConfigured || !configStatus.geminiConfigured) && (
-          <div className="bg-harvest-soft border-b border-harvest/50 px-4 py-2.5 text-xs text-ink">
-            <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="font-semibold text-harvest-dark">
-                সেটআপ স্ট্যাটাস (সততা নোট):
-              </span>
-              {!configStatus.geniffyConfigured && (
-                <span>
-                  • <strong>Geniffy API key</strong> অনুপস্থিত (<code>.env.local</code>-এ <code>GENIFFY_API_KEY</code> যোগ করুন — স্থায়ী স্মৃতি সংরক্ষণের জন্য প্রয়োজন)
+        {/* Compact Status Banner when API keys or SESSION_SECRET aren't configured */}
+        {configStatus &&
+          (!configStatus.geniffyConfigured ||
+            !configStatus.geminiConfigured ||
+            configStatus.sessionSecretConfigured === false) && (
+            <div className="bg-harvest-soft border-b border-harvest/50 px-4 py-2.5 text-xs text-ink">
+              <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="font-semibold text-harvest-dark">
+                  সেটআপ স্ট্যাটাস (সততা নোট):
                 </span>
-              )}
-              {!configStatus.geminiConfigured && (
-                <span>
-                  • <strong>Gemini API key</strong> অনুপস্থিত (<code>.env.local</code>-এ <code>GEMINI_API_KEY</code> যোগ করুন — বাংলা এআই উত্তরের জন্য প্রয়োজন)
+                {configStatus.sessionSecretConfigured === false && (
+                  <span className="text-gamcha font-medium">
+                    • <strong>SESSION_SECRET ত্রুটি:</strong>{" "}
+                    {configStatus.sessionSecretError ??
+                      "সার্ভার SESSION_SECRET অনুপস্থিত বা অনিরাপদ (কমপক্ষে ৩২ অক্ষর প্রয়োজন)।"}
+                  </span>
+                )}
+                {!configStatus.geniffyConfigured && (
+                  <span>
+                    • <strong>Geniffy API key</strong> অনুপস্থিত (<code>.env.local</code>-এ <code>GENIFFY_API_KEY</code> যোগ করুন — স্থায়ী স্মৃতি সংরক্ষণের জন্য প্রয়োজন)
+                  </span>
+                )}
+                {!configStatus.geminiConfigured && (
+                  <span>
+                    • <strong>Gemini API key</strong> অনুপস্থিত (<code>.env.local</code>-এ <code>GEMINI_API_KEY</code> যোগ করুন — বাংলা এআই উত্তরের জন্য প্রয়োজন)
+                  </span>
+                )}
+                <span className="text-leaf font-medium">
+                  • Open-Meteo লাইভ আবহাওয়া: সক্রিয় (কোনো key লাগে না)
                 </span>
-              )}
-              <span className="text-leaf font-medium">
-                • Open-Meteo লাইভ আবহাওয়া: সক্রিয় (কোনো key লাগে না)
-              </span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-24 lg:pb-8">
           {!session && !loading && pathname === "/" ? (
@@ -296,11 +316,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* Helpful small footer note showing active Geniffy memory count */}
-        {session && memory?.geniffyConfigured && (
+        {session && memory?.connectionStatus === "connected" && (
           <footer className="hidden lg:block w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-5 text-[11px] text-ink-muted">
             <p className="break-words">
               সক্রিয় Geniffy Space: <code>{memory.spaceName}</code> • সংরক্ষিত স্মৃতি:{" "}
-              {memory.totalMemories} • সব ডেমো রেকর্ড স্পষ্টভাবে নমুনা (Synthetic) হিসেবে চিহ্নিত।
+              {memory.listUnavailable ? "—" : memory.totalMemories} • সব ডেমো রেকর্ড স্পষ্টভাবে নমুনা (Synthetic) হিসেবে চিহ্নিত।
             </p>
           </footer>
         )}
@@ -359,6 +379,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
+            {modalError && (
+              <div className="mb-4 rounded-xl border border-gamcha/40 bg-red-50 px-3.5 py-2.5 text-xs text-gamcha font-medium">
+                {modalError}
+              </div>
+            )}
+
             <div className="space-y-2.5 mb-5">
               <p className="text-xs font-semibold text-forest uppercase tracking-wide">
                 নমুনা কৃষক (Synthetic Demo Accounts)
@@ -390,7 +416,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <div className="flex gap-2 shrink-0">
                       <button
                         onClick={async () => {
-                          await loginDemoFarmer(preset.profile.id);
+                          setModalError(null);
+                          const res = await loginDemoFarmer(preset.profile.id);
+                          if (!res.ok) {
+                            setModalError(res.error ?? "প্রবেশ করা যায়নি।");
+                            return;
+                          }
                           setSwitcherOpen(false);
                         }}
                         className="px-3 py-1.5 rounded-lg bg-forest text-white text-xs font-semibold hover:bg-leaf transition cursor-pointer"
@@ -415,6 +446,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               )}
             </div>
+
+            {(registeredFarmers.length > 0 || registryError) && (
+              <div className="space-y-2.5 mb-5 border-t border-cream-border pt-4">
+                <p className="text-xs font-semibold text-forest uppercase tracking-wide">
+                  আগে তৈরি করা কৃষক (সংরক্ষিত)
+                </p>
+                {registryError && (
+                  <p className="rounded-xl border border-gamcha/30 bg-red-50 px-3 py-2 text-[11px] text-gamcha">
+                    সংরক্ষিত কৃষকের তালিকা Geniffy থেকে আনা যায়নি: {registryError}
+                  </p>
+                )}
+                {registeredFarmers.map((farmer) => {
+                  const dist = getDistrictById(farmer.districtId);
+                  const isActive = session?.farmerId === farmer.farmerId;
+                  return (
+                    <div
+                      key={farmer.farmerId}
+                      className={`rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isActive ? "border-leaf bg-sage/60" : "border-cream-border bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink text-sm break-words">
+                          {farmer.name}
+                        </p>
+                        <p className="text-xs text-ink-muted mt-0.5">
+                          {dist.nameBn} • {farmer.crop}
+                        </p>
+                        <p className="text-[10px] text-ink-muted mt-0.5 break-all">
+                          ID: <code>{farmer.farmerId}</code>
+                        </p>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          setModalError(null);
+                          const res = await loginExistingFarmer(farmer.farmerId);
+                          if (!res.ok) {
+                            setModalError(res.error ?? "এই কৃষক প্রোফাইলে প্রবেশ করা যায়নি।");
+                            return;
+                          }
+                          setSwitcherOpen(false);
+                        }}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-forest text-white text-xs font-semibold hover:bg-leaf transition cursor-pointer"
+                      >
+                        {isActive ? "সক্রিয়" : "প্রবেশ করুন"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="border-t border-cream-border pt-4">
               <p className="text-xs font-semibold text-forest mb-3 flex items-center gap-1.5">
@@ -475,7 +557,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
-  const { loginDemoFarmer } = useFarm();
+  const { loginDemoFarmer, errorBanner } = useFarm();
+  const [gateError, setGateError] = useState<string | null>(null);
+
+  const handleDemoClick = async (farmerId: string) => {
+    setGateError(null);
+    const res = await loginDemoFarmer(farmerId);
+    if (!res.ok) {
+      setGateError(res.error ?? "প্রবেশ করা যায়নি।");
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto py-6 sm:py-10">
@@ -498,13 +589,19 @@ function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
           </div>
         </div>
 
+        {(gateError || errorBanner) && (
+          <div className="mt-5 rounded-xl border border-gamcha/40 bg-red-50 px-4 py-2.5 text-xs text-gamcha font-medium">
+            {gateError ?? errorBanner}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-7">
           {DEMO_FARMER_PRESETS.map((preset) => {
             const dist = getDistrictById(preset.profile.districtId);
             return (
               <button
                 key={preset.profile.id}
-                onClick={() => loginDemoFarmer(preset.profile.id)}
+                onClick={() => void handleDemoClick(preset.profile.id)}
                 className="text-left rounded-2xl border border-cream-border bg-white hover:border-leaf hover:bg-sage/40 p-4 transition shadow-xs cursor-pointer"
               >
                 <span className="text-[10px] font-semibold text-harvest-dark bg-harvest-soft px-2 py-0.5 rounded-full">

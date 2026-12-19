@@ -27,6 +27,7 @@ function MemoryCentreContent() {
   const {
     session,
     memory,
+    memoryError,
     configStatus,
     refreshMemory,
     seedSyntheticDemo,
@@ -147,6 +148,18 @@ function MemoryCentreContent() {
         </button>
       </div>
 
+      {(memoryError || memory?.error) && (
+        <div className="rounded-xl border border-gamcha/40 bg-red-50 px-4 py-3 text-sm text-gamcha flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">
+              Geniffy থেকে স্মৃতি লোড করা যায়নি (এটি খালি মেমোরি স্পেস নয়)
+            </p>
+            <p className="text-xs mt-0.5">{memoryError ?? memory?.error}</p>
+          </div>
+        </div>
+      )}
+
       {feedback && (
         <div
           className={`rounded-xl px-4 py-3 text-sm flex items-center gap-2 ${
@@ -175,10 +188,27 @@ function MemoryCentreContent() {
         <div className="rounded-2xl border border-cream-border bg-cream-card p-4">
           <p className="text-xs text-ink-muted">মোট সংরক্ষিত স্মৃতি</p>
           <p className="text-2xl font-bold text-forest mt-1">
-            {memory?.totalMemories ?? 0}
+            {memoryError || memory?.listUnavailable ? "—" : (memory?.totalMemories ?? 0)}
           </p>
-          <p className="text-[11px] text-leaf mt-1">
-            Geniffy সংযোগ: {configStatus?.geniffyConfigured ? "সক্রিয়" : "Key অনুপস্থিত"}
+          <p
+            className={`text-[11px] mt-1 font-medium ${
+              memory?.connectionStatus === "connected"
+                ? "text-leaf"
+                : memory?.connectionStatus === "error" || memoryError
+                  ? "text-gamcha"
+                  : memory?.connectionStatus === "not_configured"
+                    ? "text-harvest-dark"
+                    : "text-ink-muted"
+            }`}
+          >
+            Geniffy সংযোগ:{" "}
+            {memory?.connectionStatus === "connected"
+              ? "সক্রিয়"
+              : memory?.connectionStatus === "error" || memoryError
+                ? "সংযোগ ত্রুটি"
+                : memory?.connectionStatus === "not_configured"
+                  ? "Key অনুপস্থিত"
+                  : "যাচাই হচ্ছে..."}
           </p>
         </div>
 
@@ -234,7 +264,11 @@ function MemoryCentreContent() {
           তথ্যের উৎস ও বিবরণ (Provenance — {items.length})
         </h2>
 
-        {items.length === 0 ? (
+        {memoryError || memory?.listUnavailable ? (
+          <p className="text-xs text-gamcha py-4">
+            Geniffy API ত্রুটির কারণে সংরক্ষিত মেমোরি তালিকা দেখানো যাচ্ছে না — অনুগ্রহ করে রিফ্রেশ করুন।
+          </p>
+        ) : items.length === 0 ? (
           <p className="text-xs text-ink-muted py-4">
             কোনো সংরক্ষিত মেমোরি আইটেম পাওয়া যায়নি।
           </p>

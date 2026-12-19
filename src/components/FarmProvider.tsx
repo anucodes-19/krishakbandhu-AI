@@ -7,18 +7,32 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import type { FarmMemoryBundle, WeatherSnapshot } from "@/lib/types";
+import type {
+  FarmMemoryBundle,
+  RegisteredFarmerSummary,
+  WeatherSnapshot,
+} from "@/lib/types";
 import type { FarmerSession } from "@/lib/auth";
 
 export interface ConfigStatus {
   geniffyConfigured: boolean;
   geminiConfigured: boolean;
+  sessionSecretConfigured?: boolean;
+  sessionSecretError?: string | null;
   weatherSource: "open-meteo";
+}
+
+interface ActionResult {
+  ok: boolean;
+  error?: string;
 }
 
 interface FarmContextValue {
   session: FarmerSession | null;
+  registeredFarmers: RegisteredFarmerSummary[];
+  registryError: string | null;
   memory: FarmMemoryBundle | null;
+  memoryError: string | null;
   weather: WeatherSnapshot | null;
   configStatus: ConfigStatus | null;
   loading: boolean;
@@ -28,14 +42,15 @@ interface FarmContextValue {
   refreshAll: () => Promise<void>;
   refreshMemory: () => Promise<void>;
   refreshWeather: (districtId?: string) => Promise<void>;
-  loginDemoFarmer: (farmerId: string) => Promise<void>;
+  loginDemoFarmer: (farmerId: string) => Promise<ActionResult>;
+  loginExistingFarmer: (farmerId: string) => Promise<ActionResult>;
   createCustomFarmer: (input: {
     name: string;
     village: string;
     districtId: string;
     crop: string;
     plotName: string;
-  }) => Promise<void>;
+  }) => Promise<ActionResult>;
   logout: () => Promise<void>;
   seedSyntheticDemo: () => Promise<void>;
 }
@@ -44,7 +59,12 @@ const FarmContext = createContext<FarmContextValue | null>(null);
 
 export function FarmProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<FarmerSession | null>(null);
+  const [registeredFarmers, setRegisteredFarmers] = useState<
+    RegisteredFarmerSummary[]
+  >([]);
+  const [registryError, setRegistryError] = useState<string | null>(null);
   const [memory, setMemory] = useState<FarmMemoryBundle | null>(null);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [configStatus, setConfigStatus] = useState<ConfigStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,29 +86,61 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fetchMemory = useCallback(async () => {
+    setMemoryError(null);
     try {
       const res = await fetch("/api/memory", { cache: "no-store" });
       if (res.status === 401) {
         setMemory(null);
         return;
       }
-      const data = (await res.json()) as FarmMemoryBundle;
-      setMemory(data);
+
+      const payload = (await res.json()) as Partial<FarmMemoryBundle> & {
+        error?: string;
+      };
+
+      // Never treat a failed HTTP response as an empty memory space!
+      if (!res.ok) {
+        const msg =
+          payload.error ??
+          `Geniffy মেমোরি লোড করা যায়নি (HTTP ${res.status})।`;
+        setMemory(null);
+        setMemoryError(msg);
+        setErrorBanner(msg);
+        return;
+      }
+
+      const bundle = payload as FarmMemoryBundle;
+      setMemory(bundle);
+      if (bundle.connectionStatus === "error" && bundle.error) {
+        setMemoryError(bundle.error);
+      }
     } catch {
-      setErrorBanner("Geniffy মেমোরি লোড করা যায়নি।");
+      const msg = "Geniffy মেমোরি সার্ভারের সঙ্গে সংযোগ করা যায়নি।";
+      setMemory(null);
+      setMemoryError(msg);
+      setErrorBanner(msg);
     }
   }, []);
 
   const loadSessionAndData = useCallback(async () => {
     setLoading(true);
+    setErrorBanner(null);
     try {
       const res = await fetch("/api/session", { cache: "no-store" });
       const data = (await res.json()) as {
         session: FarmerSession | null;
+        registeredFarmers?: RegisteredFarmerSummary[];
+        registryError?: string;
         config: ConfigStatus;
       };
       setConfigStatus(data.config);
+      setRegisteredFarmers(data.registeredFarmers ?? []);
+      setRegistryError(data.registryError ?? null);
       setSession(data.session);
+
+      if (data.config?.sessionSecretConfigured === false && data.config.sessionSecretError) {
+        setErrorBanner(data.config.sessionSecretError);
+      }
 
       if (data.session) {
         await Promise.all([
@@ -97,6 +149,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
         ]);
       } else {
         setMemory(null);
+        setMemoryError(null);
         setWeather(null);
       }
     } catch {
@@ -133,7 +186,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginDemoFarmer = useCallback(
-    async (farmerId: string) => {
+    async (farmerId: string): Promise<ActionResult> => {
       setErrorBanner(null);
       setLoading(true);
       try {
@@ -142,12 +195,47 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "demo", farmerId }),
         });
+        const data = (await res.json()) as { error?: string };
         if (!res.ok) {
-          const err = (await res.json()) as { error?: string };
-          setErrorBanner(err.error ?? "প্রবেশ করতে সমস্যা হয়েছে।");
-          return;
+          const msg = data.error ?? "প্রবেশ করতে সমস্যা হয়েছে।";
+          setErrorBanner(msg);
+          return { ok: false, error: msg };
         }
         await loadSessionAndData();
+        return { ok: true };
+      } catch {
+        const msg = "নেটওয়ার্ক সমস্যা — প্রবেশ করা যায়নি।";
+        setErrorBanner(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadSessionAndData],
+  );
+
+  const loginExistingFarmer = useCallback(
+    async (farmerId: string): Promise<ActionResult> => {
+      setErrorBanner(null);
+      setLoading(true);
+      try {
+        const res = await fetch("/api/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "existing", farmerId }),
+        });
+        const data = (await res.json()) as { error?: string };
+        if (!res.ok) {
+          const msg = data.error ?? "সংরক্ষিত কৃষক প্রোফাইল খোলা যায়নি।";
+          setErrorBanner(msg);
+          return { ok: false, error: msg };
+        }
+        await loadSessionAndData();
+        return { ok: true };
+      } catch {
+        const msg = "নেটওয়ার্ক সমস্যা — কৃষক প্রোফাইল খোলা যায়নি।";
+        setErrorBanner(msg);
+        return { ok: false, error: msg };
       } finally {
         setLoading(false);
       }
@@ -162,7 +250,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
       districtId: string;
       crop: string;
       plotName: string;
-    }) => {
+    }): Promise<ActionResult> => {
       setErrorBanner(null);
       setLoading(true);
       try {
@@ -171,12 +259,19 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ mode: "custom", ...input }),
         });
+        const data = (await res.json()) as { error?: string };
         if (!res.ok) {
-          const err = (await res.json()) as { error?: string };
-          setErrorBanner(err.error ?? "নতুন কৃষক তৈরি করা যায়নি।");
-          return;
+          const msg =
+            data.error ?? "নতুন কৃষক প্রোফাইল Geniffy-তে সংরক্ষণ করা যায়নি।";
+          setErrorBanner(msg);
+          return { ok: false, error: msg };
         }
         await loadSessionAndData();
+        return { ok: true };
+      } catch {
+        const msg = "নেটওয়ার্ক সমস্যা — নতুন কৃষক তৈরি করা যায়নি।";
+        setErrorBanner(msg);
+        return { ok: false, error: msg };
       } finally {
         setLoading(false);
       }
@@ -188,6 +283,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
     await fetch("/api/session", { method: "DELETE" });
     setSession(null);
     setMemory(null);
+    setMemoryError(null);
     setWeather(null);
   }, []);
 
@@ -211,7 +307,10 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
     <FarmContext.Provider
       value={{
         session,
+        registeredFarmers,
+        registryError,
         memory,
+        memoryError,
         weather,
         configStatus,
         loading,
@@ -222,6 +321,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
         refreshMemory,
         refreshWeather,
         loginDemoFarmer,
+        loginExistingFarmer,
         createCustomFarmer,
         logout,
         seedSyntheticDemo,

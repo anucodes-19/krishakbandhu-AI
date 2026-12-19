@@ -42,7 +42,17 @@ const { generateStructuredJson, isTransientGeminiError } = await import(
   "../src/lib/ai.ts"
 );
 
-const { fetchBriefingResult } = await import("../src/lib/geniffy.ts");
+const { fetchBriefingResult, loadFarmMemoryBundle } = await import(
+  "../src/lib/geniffy.ts"
+);
+
+const {
+  decodeSession,
+  encodeSession,
+  generateStableFarmerId,
+  getSessionSecretConfigError,
+  isSessionSecretConfigured,
+} = await import("../src/lib/auth.ts");
 
 const {
   MAX_VISION_IMAGE_BYTES,
@@ -281,4 +291,68 @@ test("normalizeVisionAnalysis attaches original-photo-unavailable disclosure on 
   assert.equal(normalized.comparison.disclosureBn, ORIGINAL_PHOTO_UNAVAILABLE_BN);
   assert.equal(normalized.comparison.previousScanId, "mv_prev_1");
   assert.equal(normalized.comparison.statusAssessment, "possible_improvement");
+});
+
+test("generateStableFarmerId keeps Bengali names unique without collapsing to 4-char random IDs", () => {
+  const idA = generateStableFarmerId("অনিতা রায়");
+  const idB = generateStableFarmerId("অনিতা রায়");
+  assert.match(idA, /^farmer_[a-z0-9]{12}$/);
+  assert.match(idB, /^farmer_[a-z0-9]{12}$/);
+  assert.notEqual(idA, idB);
+
+  const asciiId = generateStableFarmerId("Anurag Bose", "abc123def4567890");
+  assert.equal(asciiId, "anurag_bose_abc123def456");
+});
+
+test("session auth rejects missing, placeholder, and short SESSION_SECRET without fallback", () => {
+  const prev = process.env.SESSION_SECRET;
+  const sampleSession = {
+    farmerId: "farmer_test_01",
+    farmerName: "অনিতা রায়",
+    districtId: "south-24-parganas",
+    isSyntheticDemo: false,
+    issuedAt: Date.now(),
+  };
+
+  try {
+    delete process.env.SESSION_SECRET;
+    assert.equal(isSessionSecretConfigured(), false);
+    assert.ok(getSessionSecretConfigError());
+    assert.throws(() => encodeSession(sampleSession), /SESSION_SECRET_INVALID/);
+
+    process.env.SESSION_SECRET = "replace_with_a_long_random_secret";
+    assert.equal(isSessionSecretConfigured(), false);
+    assert.throws(() => encodeSession(sampleSession), /SESSION_SECRET_INVALID/);
+
+    process.env.SESSION_SECRET = "too-short-secret";
+    assert.equal(isSessionSecretConfigured(), false);
+    assert.throws(() => encodeSession(sampleSession), /SESSION_SECRET_INVALID/);
+
+    process.env.SESSION_SECRET = "a".repeat(48);
+    assert.equal(isSessionSecretConfigured(), true);
+    assert.equal(getSessionSecretConfigError(), null);
+    const token = encodeSession(sampleSession);
+    const decoded = decodeSession(token);
+    assert.ok(decoded);
+    assert.equal(decoded.farmerId, sampleSession.farmerId);
+    assert.equal(decoded.farmerName, "অনিতা রায়");
+  } finally {
+    if (prev === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = prev;
+  }
+});
+
+test("loadFarmMemoryBundle returns not_configured and listUnavailable when GENIFFY_API_KEY is empty", async () => {
+  const prev = process.env.GENIFFY_API_KEY;
+  try {
+    process.env.GENIFFY_API_KEY = "";
+    const bundle = await loadFarmMemoryBundle("synthetic_unconfigured_test");
+    assert.equal(bundle.geniffyConfigured, false);
+    assert.equal(bundle.connectionStatus, "not_configured");
+    assert.equal(bundle.listUnavailable, true);
+    assert.equal(bundle.briefingUnavailable, true);
+  } finally {
+    if (prev === undefined) delete process.env.GENIFFY_API_KEY;
+    else process.env.GENIFFY_API_KEY = prev;
+  }
 });

@@ -4,6 +4,7 @@ import {
   SESSION_COOKIE_NAME,
   encodeSession,
   getActiveSession,
+  getSessionSecretConfigError,
 } from "@/lib/auth";
 import { isGeniffyConfigured, saveProfileToGeniffy } from "@/lib/geniffy";
 import type { FarmerProfile } from "@/lib/types";
@@ -34,6 +35,14 @@ export async function POST(req: Request) {
         error:
           "Geniffy API key কনফিগার করা নেই। .env.local ফাইলে GENIFFY_API_KEY যোগ করুন।",
       },
+      { status: 503 },
+    );
+  }
+
+  const secretError = getSessionSecretConfigError();
+  if (secretError) {
+    return NextResponse.json(
+      { error: secretError, code: "missing_session_secret" },
       { status: 503 },
     );
   }

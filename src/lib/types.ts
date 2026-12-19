@@ -207,12 +207,30 @@ export interface CropVisionAnalysis {
   };
 }
 
+export type GeniffyConnectionStatus =
+  | "connected"
+  | "error"
+  | "not_configured";
+
+export interface RegisteredFarmerSummary {
+  farmerId: string;
+  name: string;
+  districtId: string;
+  village: string;
+  crop: string;
+  plotName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FarmMemoryBundle {
   farmerId: string;
   spaceName: string;
   geniffyConfigured: boolean;
+  connectionStatus: GeniffyConnectionStatus;
   briefingText: string;
   briefingUnavailable?: boolean;
+  listUnavailable?: boolean;
   profile: FarmerProfile | null;
   symptoms: CropSymptomRecord[];
   visionRecords?: CropVisionRecord[];

@@ -1,5 +1,9 @@
 import { Geniffy, NotFoundError, type Memory, type Source } from "geniffy";
-import { getFarmerSpaceName } from "./auth";
+import {
+  FARMER_REGISTRY_SPACE,
+  getFarmerSpaceName,
+  sanitizeFarmerId,
+} from "./auth";
 import type {
   CropSymptomRecord,
   CropVisionAnalysis,
@@ -12,6 +16,7 @@ import type {
   MemoryCategory,
   MemoryProvenanceItem,
   NextActionItem,
+  RegisteredFarmerSummary,
 } from "./types";
 import { getDistrictById } from "./districts";
 import { getTodayIso } from "./dates";
@@ -24,6 +29,7 @@ const VISION_ANALYSES_PATH = "/farm/vision-analyses.json";
 const CYCLONES_PATH = "/farm/cyclones.json";
 const DIARY_PATH = "/farm/diary.json";
 const ACTION_PATH = "/farm/pending-action.json";
+const REGISTRY_PATH = "/registry/farmers.json";
 
 export function isGeniffyConfigured(): boolean {
   const key = process.env.GENIFFY_API_KEY?.trim();
@@ -104,6 +110,19 @@ export async function saveProfileToGeniffy(
     origin: profile.isSyntheticDemo ? "synthetic_demo" : "farmer_reported",
   });
 
+  // Verify the file actually persisted in Geniffy before confirming success.
+  const verifiedFile = await mem.files.get(PROFILE_PATH);
+  const verifiedProfile = JSON.parse(verifiedFile.text) as FarmerProfile;
+  if (
+    !verifiedProfile ||
+    verifiedProfile.id !== profile.id ||
+    verifiedProfile.name !== profile.name
+  ) {
+    throw new Error(
+      "Geniffy profile verification failed: saved profile did not match.",
+    );
+  }
+
   await mem.memories.add({
     text: `Farmer Profile Updated (${profile.updatedAt.slice(0, 10)}): Name ${profile.name}, Village ${profile.village}, District ${district.nameBn} (${district.nameEn}). Plot: ${profile.plotName} (${profile.plotSizeBigha} bigha), Soil: ${profile.soilType}. Active Crop: ${profile.crop} (${profile.variety}), Sown on ${profile.sowingDate}. Irrigation: ${profile.irrigationSource}. Past damage summary: ${profile.previousDamageSummary || "None reported"}.`,
     title: `খামারের তথ্য — ${profile.name}`,
@@ -114,6 +133,106 @@ export async function saveProfileToGeniffy(
       origin: profile.isSyntheticDemo ? "synthetic_demo" : "farmer_reported",
     },
   });
+
+  if (!profile.isSyntheticDemo) {
+    await upsertRegisteredFarmer({
+      farmerId: profile.id,
+      name: profile.name,
+      districtId: profile.districtId,
+      village: profile.village,
+      crop: profile.crop,
+      plotName: profile.plotName,
+      createdAt: profile.updatedAt,
+      updatedAt: profile.updatedAt,
+    });
+  }
+}
+
+export async function listRegisteredFarmers(): Promise<{
+  farmers: RegisteredFarmerSummary[];
+  error?: string;
+}> {
+  const root = getGeniffyClient();
+  if (!root) {
+    return {
+      farmers: [],
+      error: "Geniffy API key কনফিগার করা নেই।",
+    };
+  }
+  try {
+    const registry = root.space(FARMER_REGISTRY_SPACE);
+    const farmers = await readJsonFile<RegisteredFarmerSummary[]>(
+      registry,
+      REGISTRY_PATH,
+      [],
+    );
+    return {
+      farmers: Array.isArray(farmers)
+        ? farmers.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        : [],
+    };
+  } catch (err) {
+    return {
+      farmers: [],
+      error:
+        err instanceof Error
+          ? `কৃষক তালিকা পড়া যায়নি: ${err.message}`
+          : "কৃষক তালিকা পড়া যায়নি।",
+    };
+  }
+}
+
+export async function upsertRegisteredFarmer(
+  entry: RegisteredFarmerSummary,
+): Promise<void> {
+  const root = getGeniffyClient();
+  if (!root) throw new Error("GENIFFY_NOT_CONFIGURED");
+  const registry = root.space(FARMER_REGISTRY_SPACE);
+  const current = await readJsonFile<RegisteredFarmerSummary[]>(
+    registry,
+    REGISTRY_PATH,
+    [],
+  );
+  const existing = current.find((f) => f.farmerId === entry.farmerId);
+  const merged: RegisteredFarmerSummary = {
+    ...entry,
+    farmerId: sanitizeFarmerId(entry.farmerId),
+    createdAt: existing?.createdAt ?? entry.createdAt,
+  };
+  const next = [
+    merged,
+    ...current.filter((f) => f.farmerId !== merged.farmerId),
+  ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  await writeJsonFile(registry, REGISTRY_PATH, next, {
+    module: "registry",
+    origin: "farmer_reported",
+  });
+}
+
+export async function removeRegisteredFarmer(farmerId: string): Promise<void> {
+  const root = getGeniffyClient();
+  if (!root) return;
+  const cleanId = sanitizeFarmerId(farmerId);
+  const registry = root.space(FARMER_REGISTRY_SPACE);
+  const current = await readJsonFile<RegisteredFarmerSummary[]>(
+    registry,
+    REGISTRY_PATH,
+    [],
+  );
+  if (!current.some((f) => f.farmerId === cleanId)) return;
+  const next = current.filter((f) => f.farmerId !== cleanId);
+  await writeJsonFile(registry, REGISTRY_PATH, next, {
+    module: "registry",
+    origin: "farmer_reported",
+  });
+}
+
+export async function readFarmerProfileFromGeniffy(
+  farmerId: string,
+): Promise<FarmerProfile | null> {
+  const pair = getFarmerSpaceClient(farmerId);
+  if (!pair) throw new Error("GENIFFY_NOT_CONFIGURED");
+  return readJsonFile<FarmerProfile | null>(pair.mem, PROFILE_PATH, null);
 }
 
 export async function saveSymptomRecordToGeniffy(
@@ -445,8 +564,10 @@ export async function loadFarmMemoryBundle(
       farmerId,
       spaceName,
       geniffyConfigured: false,
+      connectionStatus: "not_configured",
       briefingText: "",
       briefingUnavailable: true,
+      listUnavailable: true,
       profile: null,
       symptoms: [],
       visionRecords: [],
@@ -461,6 +582,51 @@ export async function loadFarmMemoryBundle(
 
   const { mem } = pair;
   const shouldFetchBriefing = opts?.briefingText === undefined;
+
+  async function fetchAllMemories(): Promise<{
+    memories: Memory[];
+    total: number;
+    error?: string;
+  }> {
+    try {
+      const collected: Memory[] = [];
+      let cursor: number | undefined;
+      let total = 0;
+      for (let pageIdx = 0; pageIdx < 3; pageIdx++) {
+        const page = await mem.memories.list({ limit: 50, cursor });
+        collected.push(...page.memories);
+        total = page.total;
+        if (page.next === null || page.next === undefined || page.memories.length === 0) {
+          break;
+        }
+        cursor = page.next;
+      }
+      return { memories: collected, total };
+    } catch (err) {
+      return {
+        memories: [],
+        total: 0,
+        error: err instanceof Error ? err.message : "Failed to list memories",
+      };
+    }
+  }
+
+  async function fetchSources(): Promise<{
+    sources: Source[];
+    total: number;
+    error?: string;
+  }> {
+    try {
+      const page = await mem.sources.list({ limit: 50 });
+      return { sources: page.sources, total: page.total };
+    } catch (err) {
+      return {
+        sources: [],
+        total: 0,
+        error: err instanceof Error ? err.message : "Failed to list sources",
+      };
+    }
+  }
 
   const [
     briefingResult,
@@ -489,9 +655,21 @@ export async function loadFarmMemoryBundle(
     readJsonFile<CycloneDamageRecord[]>(mem, CYCLONES_PATH, []),
     readJsonFile<DiaryEntry[]>(mem, DIARY_PATH, []),
     readJsonFile<NextActionItem | null>(mem, ACTION_PATH, null),
-    mem.memories.list({ limit: 50 }).catch(() => ({ memories: [] as Memory[], counts: {}, total: 0, next: null })),
-    mem.sources.list({ limit: 50 }).catch(() => ({ sources: [] as Source[], total: 0, next: null })),
+    fetchAllMemories(),
+    fetchSources(),
   ]);
+
+  const listErrors: string[] = [];
+  if (memoryPage.error) listErrors.push(`memories: ${memoryPage.error}`);
+  if (sourcePage.error) listErrors.push(`sources: ${sourcePage.error}`);
+  if (briefingResult.unavailable) listErrors.push("briefing unavailable");
+  const listUnavailable = Boolean(memoryPage.error || sourcePage.error);
+  const connectionStatus =
+    listErrors.length > 0 ? "error" : "connected";
+  const combinedError =
+    listErrors.length > 0
+      ? `Geniffy API থেকে তথ্য আনতে সমস্যা হয়েছে (${listErrors.join("; ")})। এটি খালি মেমোরি স্পেস নয়।`
+      : undefined;
 
   const symptoms = rawSymptoms.map((s) =>
     symptomAdviceMap[s.id] ? { ...s, adviceSummary: symptomAdviceMap[s.id] } : s,
@@ -552,8 +730,10 @@ export async function loadFarmMemoryBundle(
     farmerId,
     spaceName,
     geniffyConfigured: true,
+    connectionStatus,
     briefingText: briefingResult.text,
     briefingUnavailable: briefingResult.unavailable,
+    listUnavailable,
     profile,
     symptoms,
     visionRecords,
@@ -562,6 +742,7 @@ export async function loadFarmMemoryBundle(
     pendingAction,
     provenanceItems,
     totalMemories,
+    error: combinedError,
   };
 }
 
@@ -710,4 +891,5 @@ export async function forgetFarmerSpace(farmerId: string): Promise<void> {
   const pair = getFarmerSpaceClient(farmerId);
   if (!pair) throw new Error("GENIFFY_NOT_CONFIGURED");
   await pair.root.forgetSpace(pair.spaceName);
+  await removeRegisteredFarmer(farmerId).catch(() => {});
 }

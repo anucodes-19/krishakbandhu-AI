@@ -17,9 +17,16 @@ export default function MyFarmPage() {
 }
 
 function MyFarmContent() {
-  const { session, memory, refreshMemory, refreshWeather, configStatus } = useFarm();
+  const {
+    session,
+    memory,
+    memoryError,
+    refreshMemory,
+    refreshWeather,
+    configStatus,
+  } = useFarm();
   const preset = session ? getDemoPresetById(session.farmerId) : undefined;
-  const existing = memory?.profile ?? preset?.profile ?? null;
+  const existing = memoryError ? null : (memory?.profile ?? preset?.profile ?? null);
 
   const [name, setName] = useState("");
   const [village, setVillage] = useState("");
@@ -118,6 +125,12 @@ function MyFarmContent() {
       {!configStatus?.geniffyConfigured && (
         <div className="rounded-xl border border-harvest/60 bg-harvest-soft px-4 py-3 text-xs text-ink">
           Geniffy API key কনফিগার না থাকায় প্রোফাইল পরিবর্তন স্থায়ীভাবে সেভ হবে না। <code>.env.local</code>-এ <code>GENIFFY_API_KEY</code> যোগ করুন।
+        </div>
+      )}
+
+      {memoryError && (
+        <div className="rounded-xl border border-gamcha/40 bg-red-50 px-4 py-3 text-xs text-gamcha font-medium">
+          Geniffy থেকে খামারের প্রোফাইল লোড করা যায়নি: {memoryError} — অনুগ্রহ করে রিফ্রেশ করে আবার চেষ্টা করুন।
         </div>
       )}
 

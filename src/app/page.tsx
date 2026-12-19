@@ -47,6 +47,7 @@ function DashboardContent() {
   const {
     session,
     memory,
+    memoryError,
     weather,
     configStatus,
     loading,
@@ -168,10 +169,13 @@ function DashboardContent() {
         </div>
       </section>
 
-      {/* Optional Demo Seed Prompt when space is empty for a demo preset */}
+      {/* Optional Demo Seed Prompt when space is genuinely empty for a demo preset */}
       {session?.isSyntheticDemo &&
         configStatus?.geniffyConfigured &&
         memory &&
+        !memoryError &&
+        !memory.listUnavailable &&
+        memory.connectionStatus === "connected" &&
         memory.totalMemories === 0 && (
           <div className="rounded-2xl border border-dashed border-leaf bg-sage/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -482,15 +486,29 @@ function DashboardContent() {
               <span className="text-ink-muted">Geniffy সংযোগ</span>
               <span
                 className={`font-semibold ${
-                  memory?.geniffyConfigured ? "text-leaf" : "text-harvest-dark"
+                  memory?.connectionStatus === "connected"
+                    ? "text-leaf"
+                    : memory?.connectionStatus === "error" || memoryError
+                      ? "text-gamcha"
+                      : memory?.connectionStatus === "not_configured"
+                        ? "text-harvest-dark"
+                        : "text-ink-muted"
                 }`}
               >
-                {memory?.geniffyConfigured ? "সক্রিয়" : "Key অনুপস্থিত"}
+                {memory?.connectionStatus === "connected"
+                  ? "সক্রিয়"
+                  : memory?.connectionStatus === "error" || memoryError
+                    ? "সংযোগ ত্রুটি"
+                    : memory?.connectionStatus === "not_configured"
+                      ? "Key অনুপস্থিত"
+                      : "যাচাই হচ্ছে..."}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-ink-muted">সংরক্ষিত স্মৃতি</span>
-              <span className="font-bold text-forest">{memory?.totalMemories ?? 0}</span>
+              <span className="font-bold text-forest">
+                {memoryError || memory?.listUnavailable ? "—" : (memory?.totalMemories ?? 0)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-ink-muted">ডায়েরি এন্ট্রি</span>
