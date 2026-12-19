@@ -80,9 +80,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeDistrict = session ? getDistrictById(session.districtId) : null;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row">
+    <div className="min-h-screen w-full">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-forest text-cream border-r border-forest-deep z-30">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-forest text-cream border-r border-forest-deep z-30">
         <div className="p-5 border-b border-white/10">
           <Link href="/" className="flex items-center gap-3 group">
             <MatiMascot mood="happy" size={46} showBackdrop={true} />
@@ -246,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className="w-full min-h-screen lg:pl-64 flex flex-col min-w-0">
         {/* Compact Status Banner when API keys aren't configured */}
         {configStatus && (!configStatus.geniffyConfigured || !configStatus.geminiConfigured) && (
           <div className="bg-harvest-soft border-b border-harvest/50 px-4 py-2.5 text-xs text-ink">
@@ -294,6 +294,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </>
           )}
         </main>
+
+        {/* Helpful small footer note showing active Geniffy memory count */}
+        {session && memory?.geniffyConfigured && (
+          <footer className="hidden lg:block w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-5 text-[11px] text-ink-muted">
+            <p className="break-words">
+              সক্রিয় Geniffy Space: <code>{memory.spaceName}</code> • সংরক্ষিত স্মৃতি:{" "}
+              {memory.totalMemories} • সব ডেমো রেকর্ড স্পষ্টভাবে নমুনা (Synthetic) হিসেবে চিহ্নিত।
+            </p>
+          </footer>
+        )}
       </div>
 
       {/* Mobile Bottom Navigation */}
@@ -458,16 +468,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </form>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Helpful small footer note showing active Geniffy memory count */}
-      {session && memory?.geniffyConfigured && (
-        <div className="hidden lg:block lg:pl-64 px-8 pb-4 text-[11px] text-ink-muted">
-          <span>
-            সক্রিয় Geniffy Space: <code>{memory.spaceName}</code> • সংরক্ষিত স্মৃতি:{" "}
-            {memory.totalMemories} • সব ডেমো রেকর্ড স্পষ্টভাবে নমুনা (Synthetic) হিসেবে চিহ্নিত।
-          </span>
         </div>
       )}
     </div>
