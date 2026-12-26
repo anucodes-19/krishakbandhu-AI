@@ -21,7 +21,12 @@ import {
   mapSpeechError,
   mergeRecognizedTranscript,
 } from "@/lib/i18n";
-import type { ChatMessage, NextActionItem } from "@/lib/types";
+import type {
+  AskMatiProvidedHistory,
+  ChatMessage,
+  DataOrigin,
+  NextActionItem,
+} from "@/lib/types";
 
 interface SpeechRecognitionResultLike {
   isFinal: boolean;
@@ -243,6 +248,7 @@ function AskMatiContent() {
         nextAction?: NextActionItem | null;
         briefingUsed?: string;
         briefingUnavailable?: boolean;
+        providedHistory?: AskMatiProvidedHistory;
         weatherSummary?: string;
         error?: string;
       };
@@ -260,6 +266,7 @@ function AskMatiContent() {
         nextAction: data.nextAction ?? null,
         recalledBriefing: data.briefingUsed,
         briefingUnavailable: data.briefingUnavailable,
+        providedHistory: data.providedHistory,
         weatherSummary: data.weatherSummary,
       };
 
@@ -402,34 +409,237 @@ function AskMatiContent() {
                   </div>
                 )}
 
-                {/* Collapsible Geniffy briefing provenance */}
-                {msg.role === "assistant" && msg.recalledBriefing !== undefined && (
-                  <div>
-                    <button
-                      onClick={() =>
-                        setExpandedMemoryId((prev) =>
-                          prev === msg.id ? null : msg.id,
-                        )
+                {/* Collapsible "Farm history provided to Mati" drawer */}
+                {msg.role === "assistant" &&
+                  (msg.providedHistory !== undefined ||
+                    msg.recalledBriefing !== undefined) && (() => {
+                    const history = msg.providedHistory;
+                    const isExpanded = expandedMemoryId === msg.id;
+                    const hasRetrievalError = history
+                      ? !history.geniffyConfigured ||
+                        Boolean(history.retrievalError) ||
+                        history.briefingUnavailable ||
+                        history.listUnavailable
+                      : Boolean(msg.briefingUnavailable);
+                    const briefingText = history
+                      ? history.briefingText
+                      : (msg.recalledBriefing ?? "");
+                    const symptoms = history?.openSymptoms ?? [];
+                    const cyclones = history?.cycloneRecords ?? [];
+                    const hasAnyRecords =
+                      Boolean(briefingText.trim()) ||
+                      symptoms.length > 0 ||
+                      cyclones.length > 0;
+
+                    const sourceLabel = (source: DataOrigin | undefined) => {
+                      if (!source) return null;
+                      switch (source) {
+                        case "synthetic_demo":
+                          return copy.askMatiHistorySourceSynthetic;
+                        case "ai_advisory":
+                          return copy.askMatiHistorySourceAi;
+                        case "live_weather":
+                          return copy.askMatiHistorySourceWeather;
+                        case "farmer_reported":
+                          return copy.askMatiHistorySourceFarmer;
+                        default:
+                          return null;
                       }
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-leaf hover:underline cursor-pointer"
-                    >
-                      <BrainCircuit className="h-3 w-3" />
-                      Geniffy স্মৃতি ব্রিফিং দেখুন
-                      {expandedMemoryId === msg.id ? (
-                        <ChevronUp className="h-3 w-3" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3" />
-                      )}
-                    </button>
-                    {expandedMemoryId === msg.id && (
-                      <pre className="mt-1.5 rounded-xl bg-white border border-cream-border p-3 text-[11px] text-ink-muted whitespace-pre-wrap font-sans max-h-48 overflow-y-auto">
-                        {msg.briefingUnavailable
-                          ? "Geniffy ব্রিফিং এই মুহূর্তে লোড করা যায়নি (সংযোগ/সার্ভার ত্রুটি) — এটি খালি মেমোরি স্পেস নয়।"
-                          : msg.recalledBriefing || "(এই স্পেসে এখনও কোনো পূর্ববর্তী স্মৃতি ছিল না।)"}
-                      </pre>
-                    )}
-                  </div>
-                )}
+                    };
+
+                    return (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMemoryId((prev) =>
+                              prev === msg.id ? null : msg.id,
+                            )
+                          }
+                          aria-expanded={isExpanded}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-leaf hover:underline cursor-pointer"
+                        >
+                          <BrainCircuit className="h-3 w-3" />
+                          {copy.askMatiHistoryToggle}
+                          {isExpanded ? (
+                            <ChevronUp className="h-3 w-3" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3" />
+                          )}
+                        </button>
+                        {isExpanded && (
+                          <div className="mt-1.5 rounded-xl bg-white border border-cream-border p-3 text-[11px] text-ink space-y-2.5 max-h-72 overflow-y-auto">
+                            {/* Disclaimer + Farmer / Plot */}
+                            <p className="text-[10px] text-ink-muted leading-snug">
+                              {copy.askMatiHistoryDisclaimer}
+                            </p>
+
+                            {history && (
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-cream/60 border border-cream-border px-2.5 py-1.5 text-[11px]">
+                                <span>
+                                  <strong className="text-forest">
+                                    {copy.askMatiHistoryFarmer}:
+                                  </strong>{" "}
+                                  {history.farmerName ?? copy.askMatiHistoryUnavailable}
+                                  {history.farmerId ? ` (${history.farmerId})` : ""}
+                                </span>
+                                <span>
+                                  <strong className="text-forest">
+                                    {copy.askMatiHistoryPlot}:
+                                  </strong>{" "}
+                                  {history.plotName ?? copy.askMatiHistoryUnavailable}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Separate Retrieval Error State */}
+                            {hasRetrievalError && (
+                              <div
+                                role="alert"
+                                className="rounded-lg border border-gamcha/40 bg-red-50 px-2.5 py-2 text-[11px] text-gamcha space-y-1"
+                              >
+                                <p className="font-semibold">
+                                  {copy.askMatiHistoryErrorTitle}
+                                </p>
+                                {history && !history.geniffyConfigured ? (
+                                  <p>{copy.askMatiHistoryNotConfigured}</p>
+                                ) : (
+                                  <>
+                                    {(history?.briefingUnavailable ??
+                                      msg.briefingUnavailable) && (
+                                      <p>{copy.askMatiHistoryBriefingFailed}</p>
+                                    )}
+                                    {history?.listUnavailable && (
+                                      <p>{copy.askMatiHistoryListFailed}</p>
+                                    )}
+                                    {history?.retrievalError && (
+                                      <p className="opacity-90 break-words">
+                                        {history.retrievalError}
+                                      </p>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Clear Empty State (only when retrieval succeeded) */}
+                            {!hasRetrievalError && !hasAnyRecords && (
+                              <p className="text-ink-muted py-1">
+                                {copy.askMatiHistoryEmpty}
+                              </p>
+                            )}
+
+                            {/* Open Crop Symptom Records passed to Gemini */}
+                            {symptoms.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="font-bold text-forest">
+                                  {copy.askMatiHistorySymptomsTitle} ({symptoms.length})
+                                </p>
+                                <ul className="space-y-1.5">
+                                  {symptoms.map((s) => {
+                                    const src = sourceLabel(s.source);
+                                    return (
+                                      <li
+                                        key={s.id}
+                                        className="rounded-lg border border-sage-border bg-sage/35 p-2 space-y-0.5"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                                          {s.date && (
+                                            <span className="font-semibold text-forest">
+                                              {copy.askMatiHistoryDateLabel}: {s.date}
+                                            </span>
+                                          )}
+                                          {src && (
+                                            <span
+                                              className={`rounded-full px-1.5 py-0.5 font-semibold ${
+                                                s.source === "synthetic_demo"
+                                                  ? "bg-harvest-soft text-harvest-dark"
+                                                  : "bg-white text-forest border border-sage-border"
+                                              }`}
+                                            >
+                                              {copy.askMatiHistorySourceLabel}: {src}
+                                            </span>
+                                          )}
+                                          {s.plot && (
+                                            <span className="text-ink-muted">
+                                              {copy.askMatiHistoryPlot}: {s.plot}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-ink">
+                                          <strong className="text-forest">{s.crop}:</strong>{" "}
+                                          {s.symptom}
+                                        </p>
+                                        <p className="text-[10px] text-ink-muted">
+                                          {copy.askMatiHistoryTreatmentLabel}:{" "}
+                                          {s.reportedTreatment ||
+                                            copy.askMatiHistoryNoneReported}
+                                        </p>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            )}
+
+                            {/* Cyclone Damage Records passed to Gemini */}
+                            {cyclones.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="font-bold text-forest">
+                                  {copy.askMatiHistoryCyclonesTitle} ({cyclones.length})
+                                </p>
+                                <ul className="space-y-1.5">
+                                  {cyclones.map((c) => {
+                                    const src = sourceLabel(c.source);
+                                    return (
+                                      <li
+                                        key={c.id}
+                                        className="rounded-lg border border-harvest/50 bg-harvest-soft/40 p-2 space-y-0.5"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                                          {c.date && (
+                                            <span className="font-semibold text-harvest-dark">
+                                              {copy.askMatiHistoryDateLabel}: {c.date}
+                                            </span>
+                                          )}
+                                          {src && (
+                                            <span className="rounded-full bg-white text-harvest-dark px-1.5 py-0.5 font-semibold border border-harvest/40">
+                                              {copy.askMatiHistorySourceLabel}: {src}
+                                            </span>
+                                          )}
+                                          {c.plot && (
+                                            <span className="text-ink-muted">
+                                              {copy.askMatiHistoryPlot}: {c.plot}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-ink">
+                                          <strong className="text-forest">{c.eventName}:</strong>{" "}
+                                          {c.damageSummary}
+                                        </p>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            )}
+
+                            {/* Geniffy briefing() text passed to Gemini */}
+                            {briefingText.trim() && (
+                              <div className="space-y-1">
+                                <p className="font-bold text-forest">
+                                  {copy.askMatiHistoryBriefingTitle}
+                                </p>
+                                <pre className="rounded-lg bg-cream/50 border border-cream-border p-2.5 text-[11px] text-ink-muted whitespace-pre-wrap font-sans max-h-40 overflow-y-auto">
+                                  {briefingText}
+                                </pre>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
               </div>
             </div>
           ))}

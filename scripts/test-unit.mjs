@@ -63,6 +63,7 @@ const {
 } = await import("../src/lib/vision.ts");
 
 const {
+  buildAskMatiProvidedHistory,
   buildMatiVisionSystemPrompt,
   doesPlotMatch,
   prioritizeVisionHistory,
@@ -587,4 +588,72 @@ test("mapSpeechError returns localized messages and UI_COPY keeps matching bn/en
     UI_COPY.en.howToSteps.map((s) => s.href),
     ["/my-farm", "/ask-mati", "/mati-vision", "/memory-centre"],
   );
+});
+
+test("buildAskMatiProvidedHistory preserves supplied records without inventing farmer/plot/dates", () => {
+  const empty = buildAskMatiProvidedHistory({
+    farmerId: "farmer_01",
+    farmer: null,
+    geniffyConfigured: true,
+    briefingText: "",
+    briefingUnavailable: false,
+    listUnavailable: false,
+    retrievalError: null,
+    openSymptoms: [],
+    cycloneHistory: [],
+  });
+  assert.equal(empty.farmerId, "farmer_01");
+  assert.equal(empty.farmerName, null);
+  assert.equal(empty.plotName, null);
+  assert.equal(empty.retrievalError, null);
+  assert.equal(empty.openSymptoms.length, 0);
+  assert.equal(empty.cycloneRecords.length, 0);
+
+  const failedWithRecords = buildAskMatiProvidedHistory({
+    farmerId: "rahim_kakdwip",
+    farmer: {
+      id: "rahim_kakdwip",
+      name: "রহিম মণ্ডল",
+      nameEn: "Rahim Mandal",
+      districtId: "south-24-parganas",
+      village: "সুর্যনগর",
+      plotName: "পূর্ব পাড়ার নিচু জমি",
+      plotSizeBigha: 2.5,
+      soilType: "এঁটেল দোআঁশ",
+      crop: "আমন ধান",
+      variety: "স্বর্ণ সাব-১",
+      sowingDate: "2026-07-12",
+      irrigationSource: "পুকুর",
+      previousDamageSummary: "",
+      isSyntheticDemo: true,
+      updatedAt: "2026-12-18T10:00:00Z",
+    },
+    geniffyConfigured: true,
+    briefingText: "",
+    briefingUnavailable: true,
+    listUnavailable: false,
+    retrievalError: "briefing unavailable",
+    openSymptoms: [
+      {
+        id: "sym1",
+        date: "2026-12-08",
+        crop: "আমন ধান",
+        plot: "পূর্ব পাড়ার নিচু জমি",
+        symptom: "পাতায় দাগ",
+        severity: "moderate",
+        reportedTreatment: "",
+        followUpDate: "2026-12-20",
+        status: "open",
+        source: "synthetic_demo",
+      },
+    ],
+    cycloneHistory: [],
+  });
+  assert.equal(failedWithRecords.farmerName, "রহিম মণ্ডল");
+  assert.equal(failedWithRecords.plotName, "পূর্ব পাড়ার নিচু জমি");
+  assert.equal(failedWithRecords.briefingUnavailable, true);
+  assert.equal(failedWithRecords.retrievalError, "briefing unavailable");
+  assert.equal(failedWithRecords.openSymptoms.length, 1);
+  assert.equal(failedWithRecords.openSymptoms[0].source, "synthetic_demo");
+  assert.equal(failedWithRecords.openSymptoms[0].date, "2026-12-08");
 });

@@ -1,4 +1,5 @@
 import type {
+  AskMatiProvidedHistory,
   CropSymptomRecord,
   CycloneDamageRecord,
   DiaryEntry,
@@ -22,6 +23,31 @@ export function addDaysIso(baseDate: string, days: number): string {
   const dt = new Date(`${baseDate}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
+}
+
+export function buildAskMatiProvidedHistory(params: {
+  farmerId: string;
+  farmer: FarmerProfile | null;
+  geniffyConfigured: boolean;
+  briefingText: string;
+  briefingUnavailable: boolean;
+  listUnavailable: boolean;
+  retrievalError?: string | null;
+  openSymptoms: CropSymptomRecord[];
+  cycloneHistory: CycloneDamageRecord[];
+}): AskMatiProvidedHistory {
+  return {
+    farmerId: params.farmerId,
+    farmerName: params.farmer?.name?.trim() || null,
+    plotName: params.farmer?.plotName?.trim() || null,
+    geniffyConfigured: params.geniffyConfigured,
+    retrievalError: params.retrievalError?.trim() || null,
+    briefingText: params.briefingText,
+    briefingUnavailable: params.briefingUnavailable,
+    listUnavailable: params.listUnavailable,
+    openSymptoms: params.openSymptoms,
+    cycloneRecords: params.cycloneHistory,
+  };
 }
 
 export function buildAskMatiSystemPrompt(params: {

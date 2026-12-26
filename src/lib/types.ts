@@ -254,6 +254,19 @@ export interface FarmMemoryBundle {
   error?: string;
 }
 
+export interface AskMatiProvidedHistory {
+  farmerId: string;
+  farmerName: string | null;
+  plotName: string | null;
+  geniffyConfigured: boolean;
+  retrievalError: string | null;
+  briefingText: string;
+  briefingUnavailable: boolean;
+  listUnavailable: boolean;
+  openSymptoms: CropSymptomRecord[];
+  cycloneRecords: CycloneDamageRecord[];
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -262,6 +275,7 @@ export interface ChatMessage {
   nextAction?: NextActionItem | null;
   recalledBriefing?: string;
   briefingUnavailable?: boolean;
+  providedHistory?: AskMatiProvidedHistory;
   weatherSummary?: string;
 }
 

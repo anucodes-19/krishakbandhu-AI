@@ -203,6 +203,32 @@ export const UI_COPY = {
     micStopped: "ভয়েস ইনপুট থামানো হয়েছে — লেখাটি দেখে তারপর পাঠান।",
     micPrivacyNote: "শুধু লেখা বক্সে বসানো হয়, অডিও রেকর্ড সেভ করা হয় না।",
     micInterimPrefix: "শোনা যাচ্ছে:",
+    askMatiHistoryToggle: "মাটিকে দেওয়া খামারের ইতিহাস",
+    askMatiHistoryDisclaimer:
+      "নিচের তথ্যগুলো উত্তরের আগে মাটিকে দেওয়া হয়েছিল; এর সবকটি উত্তরে প্রভাব ফেলেছে এমন দাবি করা হয় না।",
+    askMatiHistoryFarmer: "কৃষক",
+    askMatiHistoryPlot: "জমি",
+    askMatiHistoryUnavailable: "উপলব্ধ নয়",
+    askMatiHistoryErrorTitle: "খামারের ইতিহাস আনতে সমস্যা হয়েছে",
+    askMatiHistoryNotConfigured:
+      "Geniffy API key কনফিগার করা না থাকায় সংরক্ষিত ইতিহাস আনা যায়নি।",
+    askMatiHistoryBriefingFailed:
+      "Geniffy ব্রিফিং এই মুহূর্তে লোড করা যায়নি (সংযোগ/সার্ভার ত্রুটি) — এটি খালি মেমোরি স্পেস নয়।",
+    askMatiHistoryListFailed:
+      "Geniffy মেমোরি তালিকা যাচাই করা যায়নি (সংযোগ/সার্ভার ত্রুটি)।",
+    askMatiHistoryEmpty:
+      "এই কৃষকের জন্য কোনো প্রাসঙ্গিক খামারের রেকর্ড পাওয়া যায়নি।",
+    askMatiHistorySymptomsTitle: "চলমান ফসলের লক্ষণ রেকর্ড",
+    askMatiHistoryCyclonesTitle: "ঘূর্ণিঝড়/ঝড়ের ক্ষতির রেকর্ড",
+    askMatiHistoryBriefingTitle: "Geniffy briefing() সারাংশ",
+    askMatiHistoryDateLabel: "তারিখ",
+    askMatiHistorySourceLabel: "উৎস",
+    askMatiHistorySourceFarmer: "কৃষকের প্রদত্ত তথ্য",
+    askMatiHistorySourceSynthetic: "নমুনা ডেটা (Synthetic Demo)",
+    askMatiHistorySourceAi: "এআই পরামর্শ (AI Advisory)",
+    askMatiHistorySourceWeather: "লাইভ আবহাওয়া",
+    askMatiHistoryTreatmentLabel: "নথিভুক্ত চিকিৎসা",
+    askMatiHistoryNoneReported: "কিছু নথিভুক্ত নয়",
   },
   en: {
     tagline: "Friend of the soil, companion of the farmer.",
@@ -334,5 +360,31 @@ export const UI_COPY = {
     micStopped: "Voice input stopped — review or edit your text before sending.",
     micPrivacyNote: "Speech is placed in the text box only; audio is not saved.",
     micInterimPrefix: "Hearing:",
+    askMatiHistoryToggle: "Farm history provided to Mati",
+    askMatiHistoryDisclaimer:
+      "These records were provided to Mati before answering; this does not claim every record influenced the answer.",
+    askMatiHistoryFarmer: "Farmer",
+    askMatiHistoryPlot: "Plot",
+    askMatiHistoryUnavailable: "Not available",
+    askMatiHistoryErrorTitle: "Could not retrieve some or all farm history",
+    askMatiHistoryNotConfigured:
+      "Geniffy API key is not configured, so saved farm history could not be retrieved.",
+    askMatiHistoryBriefingFailed:
+      "Geniffy briefing could not be loaded right now (connection/server error) — this is not an empty memory space.",
+    askMatiHistoryListFailed:
+      "Geniffy memory list could not be checked right now (connection/server error).",
+    askMatiHistoryEmpty:
+      "No relevant farm records were found for this farmer.",
+    askMatiHistorySymptomsTitle: "Open crop symptom records",
+    askMatiHistoryCyclonesTitle: "Cyclone / storm damage records",
+    askMatiHistoryBriefingTitle: "Geniffy briefing() summary",
+    askMatiHistoryDateLabel: "Date",
+    askMatiHistorySourceLabel: "Source",
+    askMatiHistorySourceFarmer: "Farmer reported",
+    askMatiHistorySourceSynthetic: "Synthetic Demo",
+    askMatiHistorySourceAi: "AI Advisory",
+    askMatiHistorySourceWeather: "Live weather",
+    askMatiHistoryTreatmentLabel: "Reported treatment",
+    askMatiHistoryNoneReported: "None reported",
   },
 };
