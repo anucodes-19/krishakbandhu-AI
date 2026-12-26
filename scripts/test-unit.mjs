@@ -62,6 +62,21 @@ const {
   validateVisionUpload,
 } = await import("../src/lib/vision.ts");
 
+const {
+  buildAskMatiProvidedHistory,
+  buildMatiVisionSystemPrompt,
+  doesPlotMatch,
+  prioritizeVisionHistory,
+} = await import("../src/lib/prompts.ts");
+
+const {
+  UI_COPY,
+  getSpeechLocale,
+  mapSpeechError,
+  mergeRecognizedTranscript,
+  normalizeUiLanguage,
+} = await import("../src/lib/i18n.ts");
+
 test("cyclone thresholds remain 62 km/h gust and 45 km/h sustained wind", () => {
   assert.equal(CYCLONE_WIND_GUST_THRESHOLD_KMH, 62);
   assert.equal(CYCLONE_WIND_SPEED_THRESHOLD_KMH, 45);
@@ -355,4 +370,290 @@ test("loadFarmMemoryBundle returns not_configured and listUnavailable when GENIF
     if (prev === undefined) delete process.env.GENIFFY_API_KEY;
     else process.env.GENIFFY_API_KEY = prev;
   }
+});
+
+test("doesPlotMatch performs strict normalized matching and rejects blanks", () => {
+  assert.equal(doesPlotMatch("পূর্ব পাড়ার জমি", " পূর্ব পাড়ার   জমি "), true);
+  assert.equal(doesPlotMatch("East Low Plot", "east low plot"), true);
+  assert.equal(doesPlotMatch("পূর্ব পাড়ার জমি", "পশ্চিম জমি"), false);
+  assert.equal(doesPlotMatch("", ""), false);
+  assert.equal(doesPlotMatch("   ", "পূর্ব পাড়ার জমি"), false);
+});
+
+test("prioritizeVisionHistory prioritizes matching plot and keeps diary entries separate", () => {
+  const result = prioritizeVisionHistory({
+    selectedPlot: "পূর্ব পাড়ার জমি",
+    symptoms: [
+      {
+        id: "s_other",
+        date: "2026-12-20",
+        crop: "ধান",
+        plot: "পশ্চিম পাড়ার জমি",
+        symptom: "পাতা কোঁকড়ানো",
+        severity: "low",
+        reportedTreatment: "",
+        followUpDate: "2026-12-24",
+        status: "open",
+        source: "farmer_reported",
+      },
+      {
+        id: "s_match_old",
+        date: "2026-12-01",
+        crop: "আমন ধান",
+        plot: "পূর্ব পাড়ার জমি",
+        symptom: "হালকা হলদে ডগা",
+        severity: "moderate",
+        reportedTreatment: "শুধু জল সেচ",
+        followUpDate: "2026-12-05",
+        status: "improved",
+        source: "farmer_reported",
+      },
+      {
+        id: "s_match_new",
+        date: "2026-12-18",
+        crop: "আমন ধান",
+        plot: "  পূর্ব পাড়ার   জমি ",
+        symptom: "বাদামি দাগ",
+        severity: "moderate",
+        reportedTreatment: "",
+        followUpDate: "2026-12-22",
+        status: "open",
+        source: "synthetic_demo",
+      },
+    ],
+    cycloneRecords: [
+      {
+        id: "c_other",
+        date: "2023-05-10",
+        eventName: "অন্য ঝড়",
+        crop: "সবজি",
+        plot: "উত্তরের জমি",
+        damageSummary: "হালকা ক্ষতি",
+        source: "farmer_reported",
+      },
+      {
+        id: "c_match",
+        date: "2024-05-26",
+        eventName: "রেমাল",
+        crop: "ধান",
+        plot: "পূর্ব পাড়ার জমি",
+        damageSummary: "জল জমেছিল",
+        source: "synthetic_demo",
+      },
+    ],
+    diaryEntries: [
+      {
+        id: "d_old",
+        date: "2026-07-12",
+        type: "sowing",
+        title: "বীজ রোপণ",
+        details: "রোপণ সম্পন্ন",
+        source: "synthetic_demo",
+      },
+      {
+        id: "d_new",
+        date: "2026-12-10",
+        type: "irrigation",
+        title: "হালকা সেচ",
+        details: "সকালে সেচ দেওয়া হয়েছে",
+        source: "farmer_reported",
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    result.matchingSymptoms.map((s) => s.id),
+    ["s_match_new", "s_match_old"],
+  );
+  assert.deepEqual(
+    result.otherSymptoms.map((s) => s.id),
+    ["s_other"],
+  );
+  assert.deepEqual(
+    result.matchingCyclones.map((c) => c.id),
+    ["c_match"],
+  );
+  assert.deepEqual(
+    result.otherCyclones.map((c) => c.id),
+    ["c_other"],
+  );
+  assert.deepEqual(
+    result.diaryEntries.map((d) => d.id),
+    ["d_new", "d_old"],
+  );
+});
+
+test("buildMatiVisionSystemPrompt includes structured symptoms, cyclones, diary, and keeps non-matching plots separate", () => {
+  const prompt = buildMatiVisionSystemPrompt({
+    farmer: null,
+    crop: "আমন ধান",
+    plot: "পূর্ব পাড়ার জমি",
+    farmerNote: "পাতা হলদে",
+    briefingText: "",
+    briefingUnavailable: true,
+    weather: null,
+    symptoms: [
+      {
+        id: "s1",
+        date: "2026-12-18",
+        crop: "আমন ধান",
+        plot: "পূর্ব পাড়ার জমি",
+        symptom: "পাতায় বাদামি দাগ",
+        severity: "moderate",
+        reportedTreatment: "",
+        followUpDate: "2026-12-22",
+        status: "open",
+        source: "farmer_reported",
+      },
+      {
+        id: "s2",
+        date: "2026-12-19",
+        crop: "আলু",
+        plot: "উত্তরের উঁচু জমি",
+        symptom: "শুকনো ভাব",
+        severity: "low",
+        reportedTreatment: "",
+        followUpDate: "2026-12-25",
+        status: "open",
+        source: "farmer_reported",
+      },
+    ],
+    cycloneRecords: [
+      {
+        id: "c1",
+        date: "2024-05-26",
+        eventName: "রেমাল",
+        crop: "ধান",
+        plot: "পূর্ব পাড়ার জমি",
+        damageSummary: "জল জমে ৩৫% ধান হেলে পড়েছিল",
+        damagePercent: 35,
+        source: "synthetic_demo",
+      },
+    ],
+    diaryEntries: [
+      {
+        id: "d1",
+        date: "2026-12-10",
+        type: "observation",
+        title: "আল মেরামত",
+        details: "নিকাশের নালা পরিষ্কার",
+        source: "farmer_reported",
+      },
+    ],
+  });
+
+  assert.match(prompt, /Geniffy briefing temporarily unavailable/);
+  assert.match(prompt, /STRUCTURED CROP SYMPTOM RECORDS/);
+  assert.match(prompt, /MATCHING SELECTED PLOT \("পূর্ব পাড়ার জমি"\)[\s\S]*পাতায় বাদামি দাগ/);
+  assert.match(prompt, /Reported treatment: none reported/);
+  assert.match(prompt, /OTHER PLOTS \/ PLOT NOT MATCHING[\s\S]*উত্তরের উঁচু জমি[\s\S]*শুকনো ভাব/);
+  assert.match(prompt, /STRUCTURED CYCLONE DAMAGE RECORDS[\s\S]*রেমাল[\s\S]*SYNTHETIC DEMO HISTORY/);
+  assert.match(prompt, /FARM DIARY ENTRIES[\s\S]*NO plot field stored[\s\S]*আল মেরামত/);
+  assert.match(prompt, /Do NOT attribute records from other plots or plot-less diary entries/);
+});
+
+test("i18n defaults to Bengali and maps speech locales cleanly", () => {
+  assert.equal(normalizeUiLanguage(undefined), "bn");
+  assert.equal(normalizeUiLanguage(null), "bn");
+  assert.equal(normalizeUiLanguage("fr"), "bn");
+  assert.equal(normalizeUiLanguage("en"), "en");
+  assert.equal(getSpeechLocale("bn"), "bn-IN");
+  assert.equal(getSpeechLocale("en"), "en-IN");
+});
+
+test("mergeRecognizedTranscript preserves existing typed text", () => {
+  assert.equal(mergeRecognizedTranscript("", "আজ বৃষ্টি হবে?"), "আজ বৃষ্টি হবে?");
+  assert.equal(
+    mergeRecognizedTranscript("আমন ধানের", " পাতায় দাগ হয়েছে "),
+    "আমন ধানের পাতায় দাগ হয়েছে",
+  );
+  assert.equal(mergeRecognizedTranscript("existing text", "   "), "existing text");
+});
+
+test("mapSpeechError returns localized messages and UI_COPY keeps matching bn/en keys and 4 help steps", () => {
+  assert.match(mapSpeechError("not-allowed", "en"), /permission/i);
+  assert.match(mapSpeechError("not-allowed", "bn"), /অনুমতি/);
+  assert.match(mapSpeechError("unsupported", "en"), /not supported/i);
+  assert.match(mapSpeechError("unsupported", "bn"), /সমর্থিত নয়/);
+
+  assert.deepEqual(
+    Object.keys(UI_COPY.bn).sort(),
+    Object.keys(UI_COPY.en).sort(),
+  );
+  assert.deepEqual(
+    UI_COPY.bn.howToSteps.map((s) => s.href),
+    ["/my-farm", "/ask-mati", "/mati-vision", "/memory-centre"],
+  );
+  assert.deepEqual(
+    UI_COPY.en.howToSteps.map((s) => s.href),
+    ["/my-farm", "/ask-mati", "/mati-vision", "/memory-centre"],
+  );
+});
+
+test("buildAskMatiProvidedHistory preserves supplied records without inventing farmer/plot/dates", () => {
+  const empty = buildAskMatiProvidedHistory({
+    farmerId: "farmer_01",
+    farmer: null,
+    geniffyConfigured: true,
+    briefingText: "",
+    briefingUnavailable: false,
+    listUnavailable: false,
+    retrievalError: null,
+    openSymptoms: [],
+    cycloneHistory: [],
+  });
+  assert.equal(empty.farmerId, "farmer_01");
+  assert.equal(empty.farmerName, null);
+  assert.equal(empty.plotName, null);
+  assert.equal(empty.retrievalError, null);
+  assert.equal(empty.openSymptoms.length, 0);
+  assert.equal(empty.cycloneRecords.length, 0);
+
+  const failedWithRecords = buildAskMatiProvidedHistory({
+    farmerId: "rahim_kakdwip",
+    farmer: {
+      id: "rahim_kakdwip",
+      name: "রহিম মণ্ডল",
+      nameEn: "Rahim Mandal",
+      districtId: "south-24-parganas",
+      village: "সুর্যনগর",
+      plotName: "পূর্ব পাড়ার নিচু জমি",
+      plotSizeBigha: 2.5,
+      soilType: "এঁটেল দোআঁশ",
+      crop: "আমন ধান",
+      variety: "স্বর্ণ সাব-১",
+      sowingDate: "2026-07-12",
+      irrigationSource: "পুকুর",
+      previousDamageSummary: "",
+      isSyntheticDemo: true,
+      updatedAt: "2026-12-18T10:00:00Z",
+    },
+    geniffyConfigured: true,
+    briefingText: "",
+    briefingUnavailable: true,
+    listUnavailable: false,
+    retrievalError: "briefing unavailable",
+    openSymptoms: [
+      {
+        id: "sym1",
+        date: "2026-12-08",
+        crop: "আমন ধান",
+        plot: "পূর্ব পাড়ার নিচু জমি",
+        symptom: "পাতায় দাগ",
+        severity: "moderate",
+        reportedTreatment: "",
+        followUpDate: "2026-12-20",
+        status: "open",
+        source: "synthetic_demo",
+      },
+    ],
+    cycloneHistory: [],
+  });
+  assert.equal(failedWithRecords.farmerName, "রহিম মণ্ডল");
+  assert.equal(failedWithRecords.plotName, "পূর্ব পাড়ার নিচু জমি");
+  assert.equal(failedWithRecords.briefingUnavailable, true);
+  assert.equal(failedWithRecords.retrievalError, "briefing unavailable");
+  assert.equal(failedWithRecords.openSymptoms.length, 1);
+  assert.equal(failedWithRecords.openSymptoms[0].source, "synthetic_demo");
+  assert.equal(failedWithRecords.openSymptoms[0].date, "2026-12-08");
 });

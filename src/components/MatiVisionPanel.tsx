@@ -16,10 +16,37 @@ import {
   UserCheck,
   Lock,
   Languages,
+  BrainCircuit,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { MatiMascot } from "./MatiMascot";
 import { useFarm } from "./FarmProvider";
-import type { CropVisionRecord } from "@/lib/types";
+import type {
+  CropSymptomRecord,
+  CropVisionRecord,
+  DiaryEntryType,
+  VisionRecalledContext,
+} from "@/lib/types";
+
+const DIARY_TYPE_LABELS_BN: Record<DiaryEntryType, string> = {
+  sowing: "রোপণ",
+  irrigation: "সেচ",
+  fertilizer: "সার",
+  spray: "স্প্রে",
+  observation: "পর্যবেক্ষণ",
+  damage: "ক্ষতি",
+  recovery: "পুনরুদ্ধার",
+  harvest: "ফসল কাটা",
+};
+
+const SYMPTOM_STATUS_LABELS_BN: Record<CropSymptomRecord["status"], string> = {
+  open: "চলমান",
+  improved: "ভালো হয়েছে",
+  same: "একই আছে",
+  worsened: "খারাপ হয়েছে",
+  resolved: "মিটে গেছে",
+};
 
 const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const MAX_CLIENT_BYTES = 4 * 1024 * 1024;
@@ -87,6 +114,10 @@ export function MatiVisionPanel() {
   const [analyzing, setAnalyzing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [latestResult, setLatestResult] = useState<CropVisionRecord | null>(null);
+  const [recalledContextByScanId, setRecalledContextByScanId] = useState<
+    Record<string, VisionRecalledContext>
+  >({});
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
   const [showEnglish, setShowEnglish] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "warn" | "err";
@@ -171,6 +202,8 @@ export function MatiVisionPanel() {
         savedToGeniffy?: boolean;
         saveError?: string;
         briefingUnavailable?: boolean;
+        listUnavailable?: boolean;
+        recalledContext?: VisionRecalledContext;
         error?: string;
       };
 
@@ -183,6 +216,12 @@ export function MatiVisionPanel() {
       }
 
       setLatestResult(data.record);
+      if (data.recalledContext) {
+        const ctx = data.recalledContext;
+        const scanId = data.record.id;
+        setRecalledContextByScanId((prev) => ({ ...prev, [scanId]: ctx }));
+      }
+      setExpandedHistoryId(null);
       setFarmerNote("");
       clearImage();
       setCompareToScan(null);
@@ -228,6 +267,13 @@ export function MatiVisionPanel() {
         return;
       }
       if (latestResult?.id === scanId) setLatestResult(null);
+      if (expandedHistoryId === scanId) setExpandedHistoryId(null);
+      setRecalledContextByScanId((prev) => {
+        if (!(scanId in prev)) return prev;
+        const next = { ...prev };
+        delete next[scanId];
+        return next;
+      });
       if (compareToScan?.id === scanId) setCompareToScan(null);
       await refreshMemory();
       setFeedback({
@@ -638,6 +684,179 @@ export function MatiVisionPanel() {
                   {activeAnalysis.expertInspectionAdviceBn}
                 </div>
               </div>
+
+              {/* Collapsible Geniffy & Structured Farm History Provenance Drawer */}
+              {recalledContextByScanId[latestResult.id] && (() => {
+                const ctx = recalledContextByScanId[latestResult.id];
+                const isExpanded = expandedHistoryId === latestResult.id;
+                const matchedCount =
+                  ctx.matchingSymptoms.length + ctx.matchingCyclones.length;
+                const otherCount =
+                  ctx.otherSymptoms.length + ctx.otherCyclones.length;
+                return (
+                  <div className="border-t border-cream-border pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedHistoryId((prev) =>
+                          prev === latestResult.id ? null : latestResult.id,
+                        )
+                      }
+                      aria-expanded={isExpanded}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-leaf hover:underline cursor-pointer"
+                    >
+                      <BrainCircuit className="h-3.5 w-3.5" />
+                      ব্যবহৃত খামারের ইতিহাস ও Geniffy স্মৃতি দেখুন (জমির সাথে মিল: {matchedCount}, ডায়েরি: {ctx.diaryEntries.length})
+                      {isExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <div className="mt-2.5 rounded-xl border border-cream-border bg-white p-3.5 space-y-3 text-xs">
+                        <p className="text-[11px] text-ink-muted">
+                          নির্বাচিত জমি: <strong className="text-forest">{ctx.selectedPlot}</strong> — শুধু হুবহু মিল থাকা লক্ষণ ও ঘূর্ণিঝড় রেকর্ডকেই এই জমির ইতিহাস হিসেবে ধরা হয়েছে।
+                        </p>
+
+                        {/* Matching plot records */}
+                        <div className="space-y-1.5">
+                          <p className="font-bold text-forest">
+                            এই জমির সঙ্গে মিল থাকা রেকর্ড ({matchedCount})
+                          </p>
+                          {matchedCount === 0 ? (
+                            <p className="text-[11px] text-ink-muted">
+                              এই জমির নামে কোনো লক্ষণ বা ঘূর্ণিঝড় রেকর্ড পাওয়া যায়নি।
+                            </p>
+                          ) : (
+                            <ul className="space-y-1.5">
+                              {ctx.matchingSymptoms.map((s) => (
+                                <li
+                                  key={s.id}
+                                  className="rounded-lg border border-sage-border bg-sage/40 p-2 text-[11px] text-ink"
+                                >
+                                  <span className="font-semibold text-forest">
+                                    লক্ষণ • {s.date} ({SYMPTOM_STATUS_LABELS_BN[s.status]})
+                                  </span>
+                                  {s.source === "synthetic_demo" && (
+                                    <span className="ml-1.5 rounded-full bg-harvest-soft text-harvest-dark px-1.5 py-0.5 text-[10px] font-semibold">
+                                      নমুনা
+                                    </span>
+                                  )}
+                                  <p className="mt-0.5">{s.symptom}</p>
+                                  <p className="text-ink-muted mt-0.5">
+                                    চিকিৎসা: {s.reportedTreatment || "কিছু নথিভুক্ত নয়"}
+                                  </p>
+                                </li>
+                              ))}
+                              {ctx.matchingCyclones.map((c) => (
+                                <li
+                                  key={c.id}
+                                  className="rounded-lg border border-harvest/50 bg-harvest-soft/45 p-2 text-[11px] text-ink"
+                                >
+                                  <span className="font-semibold text-harvest-dark">
+                                    ঘূর্ণিঝড় • {c.date} — {c.eventName}
+                                  </span>
+                                  {c.source === "synthetic_demo" && (
+                                    <span className="ml-1.5 rounded-full bg-white text-harvest-dark px-1.5 py-0.5 text-[10px] font-semibold">
+                                      নমুনা ঐতিহাসিক
+                                    </span>
+                                  )}
+                                  <p className="mt-0.5">{c.damageSummary}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        {/* Other plot records kept separate */}
+                        {otherCount > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="font-bold text-ink-muted">
+                              অন্যান্য জমির রেকর্ড ({otherCount})
+                            </p>
+                            <p className="text-[11px] text-ink-muted">
+                              এগুলো আলাদা জমির রেকর্ড — নির্বাচিত জমির সমস্যা হিসেবে ধরা হয়নি।
+                            </p>
+                            <ul className="space-y-1">
+                              {ctx.otherSymptoms.map((s) => (
+                                <li
+                                  key={s.id}
+                                  className="rounded-lg border border-cream-border bg-cream/60 p-2 text-[11px] text-ink-muted"
+                                >
+                                  লক্ষণ • {s.date} • জমি: {s.plot} — {s.symptom}
+                                  {s.source === "synthetic_demo" ? " [নমুনা]" : ""}
+                                </li>
+                              ))}
+                              {ctx.otherCyclones.map((c) => (
+                                <li
+                                  key={c.id}
+                                  className="rounded-lg border border-cream-border bg-cream/60 p-2 text-[11px] text-ink-muted"
+                                >
+                                  ঘূর্ণিঝড় • {c.date} • জমি: {c.plot} — {c.eventName}: {c.damageSummary}
+                                  {c.source === "synthetic_demo" ? " [নমুনা]" : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {/* Farm diary entries (no plot field) */}
+                        <div className="space-y-1.5">
+                          <p className="font-bold text-forest">
+                            ফসলের ডায়েরি ({ctx.diaryEntries.length})
+                          </p>
+                          <p className="text-[11px] text-ink-muted">
+                            ডায়েরিতে আলাদা জমির নাম সংরক্ষিত থাকে না — এটি সাধারণ খামার ইতিহাস হিসেবে পাঠানো হয়েছে।
+                          </p>
+                          {ctx.diaryEntries.length === 0 ? (
+                            <p className="text-[11px] text-ink-muted">
+                              কোনো ডায়েরি এন্ট্রি সংরক্ষিত নেই।
+                            </p>
+                          ) : (
+                            <ul className="space-y-1">
+                              {ctx.diaryEntries.map((d) => (
+                                <li
+                                  key={d.id}
+                                  className="rounded-lg border border-cream-border bg-cream/50 p-2 text-[11px] text-ink"
+                                >
+                                  <span className="font-semibold text-forest">
+                                    {d.date} • {DIARY_TYPE_LABELS_BN[d.type]} — {d.title}
+                                  </span>
+                                  {d.source === "synthetic_demo" && (
+                                    <span className="ml-1.5 rounded-full bg-harvest-soft text-harvest-dark px-1.5 py-0.5 text-[10px] font-semibold">
+                                      নমুনা
+                                    </span>
+                                  )}
+                                  <p className="text-ink-muted mt-0.5">{d.details}</p>
+                                  {d.inputUsed && (
+                                    <p className="text-ink-muted">
+                                      উপকরণ: {d.inputUsed}
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        {/* Geniffy briefing */}
+                        <div className="space-y-1">
+                          <p className="font-bold text-forest">
+                            Geniffy <code>briefing()</code> সারাংশ
+                          </p>
+                          <pre className="rounded-lg bg-cream/60 border border-cream-border p-2.5 text-[11px] text-ink-muted whitespace-pre-wrap font-sans max-h-40 overflow-y-auto">
+                            {ctx.briefingUnavailable
+                              ? "Geniffy ব্রিফিং এই মুহূর্তে লোড করা যায়নি (সংযোগ/সার্ভার ত্রুটি) — এটি খালি মেমোরি স্পেস নয়।"
+                              : ctx.briefingText || "(এই স্পেসে এখনও কোনো পূর্ববর্তী স্মৃতি ছিল না।)"}
+                          </pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </section>
           )}
 

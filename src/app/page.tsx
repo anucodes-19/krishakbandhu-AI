@@ -23,6 +23,7 @@ import { AppShell } from "@/components/AppShell";
 import { MatiMascot } from "@/components/MatiMascot";
 import { ForecastMiniChart } from "@/components/Charts";
 import { useFarm } from "@/components/FarmProvider";
+import { useLanguage } from "@/components/LanguageProvider";
 import { getDistrictById } from "@/lib/districts";
 import { getDemoPresetById } from "@/lib/demo-farmers";
 
@@ -44,6 +45,7 @@ export default function DashboardPage() {
 }
 
 function DashboardContent() {
+  const { lang, copy } = useLanguage();
   const {
     session,
     memory,
@@ -62,7 +64,7 @@ function DashboardContent() {
       <div className="flex flex-col items-center justify-center py-20 gap-4">
         <MatiMascot mood="thinking" size={88} />
         <p className="text-sm font-medium text-forest">
-          মাটি আপনার খামারের তথ্য ও লাইভ আবহাওয়া আনছে...
+          {copy.loadingDashboard}
         </p>
       </div>
     );
@@ -73,6 +75,7 @@ function DashboardContent() {
   const district = getDistrictById(
     profile?.districtId ?? session?.districtId ?? "south-24-parganas",
   );
+  const districtLabel = lang === "en" ? district.nameEn : district.nameBn;
   const cropAge = daysSince(profile?.sowingDate);
 
   const openSymptoms = (memory?.symptoms ?? []).filter((s) => s.status === "open");
@@ -88,17 +91,27 @@ function DashboardContent() {
   const todayActionText =
     pendingAction?.actionBn ??
     (weather?.hasLiveCycloneWarning
-      ? "আবহাওয়ার তীব্র হাওয়ার সতর্কতা মিলিয়ে জমির আল ও জল নিকাশের পথ পরীক্ষা করুন।"
+      ? lang === "en"
+        ? "Check field bunds and drainage paths based on the strong wind warning."
+        : "আবহাওয়ার তীব্র হাওয়ার সতর্কতা মিলিয়ে জমির আল ও জল নিকাশের পথ পরীক্ষা করুন।"
       : openSymptoms.length > 0
-        ? `আগের ফসল সমস্যা (${openSymptoms[0].crop}) আজ পর্যবেক্ষণ করে ভালো হয়েছে না খারাপ হয়েছে জানান।`
+        ? lang === "en"
+          ? `Check your earlier crop issue (${openSymptoms[0].crop}) today and report whether it improved or worsened.`
+          : `আগের ফসল সমস্যা (${openSymptoms[0].crop}) আজ পর্যবেক্ষণ করে ভালো হয়েছে না খারাপ হয়েছে জানান।`
         : weather && weather.current.humidityPercent >= 85
-          ? "বাতাসে আর্দ্রতা বেশি — সকালের শিশির শুকানোর পর পাতার নিচে দাগ আছে কি না দেখুন।"
-          : "জমির মাটির আর্দ্রতা দেখে আজ শুধু প্রয়োজন হলেই হালকা সেচ দিন এবং ফসলের ডায়েরিতে লিখুন।");
+          ? lang === "en"
+            ? "Humidity is high — after morning dew dries, check under leaves for spots."
+            : "বাতাসে আর্দ্রতা বেশি — সকালের শিশির শুকানোর পর পাতার নিচে দাগ আছে কি না দেখুন।"
+          : lang === "en"
+            ? "Check soil moisture before irrigating lightly today, and log it in Crop Diary."
+            : "জমির মাটির আর্দ্রতা দেখে আজ শুধু প্রয়োজন হলেই হালকা সেচ দিন এবং ফসলের ডায়েরিতে লিখুন।");
 
   const todayActionDue =
     pendingAction?.dueDate ??
     openSymptoms[0]?.followUpDate ??
     new Date().toISOString().slice(0, 10);
+
+  const HOW_TO_ICONS = [Sprout, MessageCircle, Camera, BrainCircuit];
 
   return (
     <div className="space-y-5">
@@ -119,26 +132,34 @@ function DashboardContent() {
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-medium text-harvest">
                 <Sprout className="h-3.5 w-3.5" />
-                মাটির বন্ধু, কৃষকের সাথী।
+                {copy.tagline}
               </span>
               {session?.isSyntheticDemo && (
                 <span className="rounded-full bg-harvest text-forest-deep px-2.5 py-0.5 text-[10px] font-bold">
-                  নমুনা প্রোফাইল (Synthetic Demo)
+                  {copy.syntheticDemoBadge}
                 </span>
               )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight">
-              নমস্কার, {profile?.name ?? session?.farmerName}!
+              {copy.greetingPrefix}, {profile?.name ?? session?.farmerName}!
             </h1>
             <p className="text-sm text-cream/90 mt-2 max-w-2xl leading-relaxed">
               {weather?.hasLiveCycloneWarning
-                ? `সতর্ক থাকুন — Open-Meteo লাইভ পূর্বাভাসে ${district.nameBn} এলাকায় দমকা হাওয়ার ইঙ্গিত মিলেছে। আমি আপনার আগের ${cycloneHistory.length}টি ঝড়ের স্মৃতি দেখে প্রস্তুতি তালিকা তৈরি রাখতে পারি।`
-                : `আজ ${district.nameBn} এলাকায় ${weather ? weather.current.conditionBn : "আবহাওয়া তথ্য লোড হচ্ছে"}। ${
-                    memory?.geniffyConfigured
-                      ? `আপনার খামারের ${memory.totalMemories}টি স্মৃতি Geniffy-তে সংরক্ষিত আছে।`
-                      : "স্থায়ী স্মৃতি চালু করতে .env.local-এ Geniffy key যোগ করুন।"
-                  }`}
+                ? lang === "en"
+                  ? `Stay alert — Open-Meteo shows strong wind gusts around ${districtLabel}. I can prepare a checklist using your ${cycloneHistory.length} stored storm record(s).`
+                  : `সতর্ক থাকুন — Open-Meteo লাইভ পূর্বাভাসে ${districtLabel} এলাকায় দমকা হাওয়ার ইঙ্গিত মিলেছে। আমি আপনার আগের ${cycloneHistory.length}টি ঝড়ের স্মৃতি দেখে প্রস্তুতি তালিকা তৈরি রাখতে পারি।`
+                : lang === "en"
+                  ? `Live weather for ${districtLabel}: ${weather ? `${weather.current.temperatureC}°C (${weather.current.conditionBn})` : "loading"}. ${
+                      memory?.geniffyConfigured
+                        ? `${memory.totalMemories} memories saved in Geniffy.`
+                        : "Add your Geniffy key in .env.local to enable persistent memory."
+                    }`
+                  : `আজ ${districtLabel} এলাকায় ${weather ? weather.current.conditionBn : "আবহাওয়া তথ্য লোড হচ্ছে"}। ${
+                      memory?.geniffyConfigured
+                        ? `আপনার খামারের ${memory.totalMemories}টি স্মৃতি Geniffy-তে সংরক্ষিত আছে।`
+                        : "স্থায়ী স্মৃতি চালু করতে .env.local-এ Geniffy key যোগ করুন।"
+                    }`}
             </p>
 
             <div className="mt-4 flex flex-wrap justify-center sm:justify-start gap-2.5">
@@ -147,14 +168,14 @@ function DashboardContent() {
                 className="inline-flex items-center gap-2 rounded-xl bg-harvest text-forest-deep px-4 py-2 text-sm font-bold hover:brightness-95 transition"
               >
                 <MessageCircle className="h-4 w-4" />
-                মাটিকে জিজ্ঞেস করুন
+                {copy.askMatiBtn}
               </Link>
               <Link
                 href="/cyclone-shield"
                 className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 text-white px-4 py-2 text-sm font-medium transition"
               >
                 <ShieldAlert className="h-4 w-4" />
-                চক্রবাত কবচ দেখুন
+                {copy.cycloneShieldBtn}
               </Link>
               <button
                 onClick={refreshAll}
@@ -162,10 +183,46 @@ function DashboardContent() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 px-3 py-2 text-xs font-medium text-cream hover:bg-white/10 transition cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-                রিফ্রেশ
+                {copy.refreshBtn}
               </button>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* How to use KrishakBandhu AI */}
+      <section className="rounded-2xl border border-sage-border bg-cream-card p-5 shadow-xs space-y-3">
+        <div>
+          <h2 className="text-base font-bold text-forest">{copy.howToTitle}</h2>
+          <p className="text-xs text-ink-muted mt-0.5">{copy.howToSubtitle}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {copy.howToSteps.map((item, idx) => {
+            const StepIcon = HOW_TO_ICONS[idx] ?? Sprout;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group rounded-xl border border-cream-border bg-white hover:border-leaf hover:bg-sage/40 p-3.5 flex flex-col justify-between gap-2.5 transition"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-forest text-harvest text-xs font-bold">
+                      {item.step}
+                    </span>
+                    <StepIcon className="h-4 w-4 text-leaf" />
+                  </div>
+                  <p className="text-sm font-bold text-forest">{item.title}</p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-leaf group-hover:underline">
+                  {item.cta} <ArrowRight className="h-3 w-3" />
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
@@ -182,10 +239,10 @@ function DashboardContent() {
               <Database className="h-5 w-5 text-forest shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-bold text-forest">
-                  এই নমুনা কৃষকের Geniffy স্মৃতি এখনও খালি
+                  {copy.demoSeedTitle}
                 </p>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  চাইলে এক ক্লিকে কৃত্রিম (Synthetic) ঐতিহাসিক ঘূর্ণিঝড়, ফসলের ডায়েরি ও লক্ষণের রেকর্ড লোড করে পুরো save → return → retrieve প্রবাহ পরীক্ষা করুন।
+                  {copy.demoSeedDesc}
                 </p>
               </div>
             </div>
@@ -194,7 +251,7 @@ function DashboardContent() {
               disabled={refreshing}
               className="shrink-0 rounded-xl bg-forest text-white px-4 py-2 text-xs font-semibold hover:bg-leaf transition cursor-pointer"
             >
-              নমুনা ইতিহাস লোড করুন
+              {copy.demoSeedBtn}
             </button>
           </div>
         )}
@@ -207,15 +264,15 @@ function DashboardContent() {
             <div>
               <h2 className="text-base font-bold text-forest flex items-center gap-2">
                 <CloudRain className="h-5 w-5 text-leaf" />
-                বর্তমান আবহাওয়া — {district.nameBn}
+                {copy.currentWeatherTitle} — {districtLabel}
               </h2>
               <p className="text-[11px] text-ink-muted mt-0.5">
-                উৎস: Open-Meteo লাইভ যাচাইকৃত পূর্বাভাস (API key লাগে না)
+                {copy.weatherSubtitle}
               </p>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-sage text-forest px-2.5 py-1 text-[11px] font-semibold">
               <CheckCircle2 className="h-3.5 w-3.5 text-leaf" />
-              লাইভ ডেটা
+              {copy.liveDataBadge}
             </span>
           </div>
 
@@ -225,7 +282,7 @@ function DashboardContent() {
                 <div className="rounded-xl bg-cream border border-cream-border p-3">
                   <div className="flex items-center gap-1.5 text-xs text-ink-muted">
                     <ThermometerSun className="h-3.5 w-3.5 text-harvest-dark" />
-                    তাপমাত্রা
+                    {copy.temperature}
                   </div>
                   <p className="text-2xl font-bold text-forest mt-1">
                     {weather.current.temperatureC}°C
@@ -237,56 +294,56 @@ function DashboardContent() {
                 <div className="rounded-xl bg-cream border border-cream-border p-3">
                   <div className="flex items-center gap-1.5 text-xs text-ink-muted">
                     <Droplets className="h-3.5 w-3.5 text-leaf" />
-                    আর্দ্রতা
+                    {copy.humidity}
                   </div>
                   <p className="text-2xl font-bold text-forest mt-1">
                     {weather.current.humidityPercent}%
                   </p>
-                  <p className="text-[11px] text-ink-muted">বাতাসে জলীয় বাষ্প</p>
+                  <p className="text-[11px] text-ink-muted">{copy.humiditySub}</p>
                 </div>
                 <div className="rounded-xl bg-cream border border-cream-border p-3">
                   <div className="flex items-center gap-1.5 text-xs text-ink-muted">
                     <Wind className="h-3.5 w-3.5 text-forest" />
-                    বাতাস / ঝাপটা
+                    {copy.windGust}
                   </div>
                   <p className="text-2xl font-bold text-forest mt-1">
                     {weather.current.windSpeedKmh}
-                    <span className="text-xs font-medium text-ink-muted ml-1">কিমি/ঘ</span>
+                    <span className="text-xs font-medium text-ink-muted ml-1">{copy.unitKmh}</span>
                   </p>
                   <p className="text-[11px] text-ink-muted">
-                    দমকা {weather.current.windGustKmh} কিমি/ঘ
+                    {copy.gustPrefix} {weather.current.windGustKmh} {copy.unitKmh}
                   </p>
                 </div>
                 <div className="rounded-xl bg-cream border border-cream-border p-3">
                   <div className="flex items-center gap-1.5 text-xs text-ink-muted">
                     <CloudRain className="h-3.5 w-3.5 text-leaf" />
-                    বর্তমান বৃষ্টি
+                    {copy.currentRain}
                   </div>
                   <p className="text-2xl font-bold text-forest mt-1">
                     {weather.current.precipitationMm}
-                    <span className="text-xs font-medium text-ink-muted ml-1">মিমি</span>
+                    <span className="text-xs font-medium text-ink-muted ml-1">{copy.unitMm}</span>
                   </p>
                   <p className="text-[11px] text-ink-muted">
-                    আগামী ৩ দিনে{" "}
+                    {copy.next3DaysRainPrefix}{" "}
                     {weather.daily
                       .slice(0, 3)
                       .reduce((s, d) => s + d.precipitationMm, 0)
                       .toFixed(1)}{" "}
-                    মিমি
+                    {copy.unitMm}
                   </p>
                 </div>
               </div>
 
               <div className="rounded-xl border border-cream-border bg-white p-3.5">
                 <p className="text-xs font-semibold text-forest mb-2">
-                  আগামী ৭ দিনের তাপমাত্রা, বৃষ্টি ও দমকা হাওয়া
+                  {copy.forecast7Title}
                 </p>
                 <ForecastMiniChart daily={weather.daily} />
               </div>
             </>
           ) : (
             <p className="text-sm text-ink-muted py-6">
-              এই মুহূর্তে Open-Meteo আবহাওয়া আনা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে রিফ্রেশ করুন।
+              {copy.weatherUnavailable}
             </p>
           )}
         </section>
@@ -297,18 +354,20 @@ function DashboardContent() {
           <section className="rounded-2xl border border-harvest/60 bg-harvest-soft/75 p-5 shadow-xs">
             <div className="flex items-center gap-2 text-harvest-dark text-xs font-bold mb-2">
               <CalendarClock className="h-4 w-4" />
-              আজকের প্রধান করণীয়
+              {copy.todayActionTitle}
             </div>
             <p className="text-sm font-semibold text-ink leading-relaxed">
               {todayActionText}
             </p>
             <div className="mt-3 flex items-center justify-between text-xs text-ink-muted">
-              <span>তারিখ: {todayActionDue}</span>
+              <span>
+                {copy.dateLabel}: {todayActionDue}
+              </span>
               <Link
                 href="/ask-mati"
                 className="font-semibold text-forest inline-flex items-center gap-1 hover:underline"
               >
-                বিস্তারিত <ArrowRight className="h-3.5 w-3.5" />
+                {copy.detailsLink} <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </section>
@@ -318,41 +377,41 @@ function DashboardContent() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-bold text-forest flex items-center gap-2">
                 <Sprout className="h-4.5 w-4.5 text-leaf" />
-                ফসলের সংক্ষিপ্ত চিত্র
+                {copy.cropOverviewTitle}
               </h2>
               <Link
                 href="/my-farm"
                 className="text-xs font-semibold text-leaf hover:underline"
               >
-                সম্পাদনা
+                {copy.editLink}
               </Link>
             </div>
 
             {profile ? (
               <dl className="space-y-2.5 text-sm">
                 <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">জমি</dt>
+                  <dt className="text-ink-muted">{copy.plotLabel}</dt>
                   <dd className="font-semibold text-ink text-right">
-                    {profile.plotName} ({profile.plotSizeBigha} বিঘা)
+                    {profile.plotName} ({profile.plotSizeBigha} {copy.bighaUnit})
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">ফসল ও জাত</dt>
+                  <dt className="text-ink-muted">{copy.cropVarietyLabel}</dt>
                   <dd className="font-semibold text-forest text-right">
                     {profile.crop} ({profile.variety})
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">মাটির ধরন</dt>
+                  <dt className="text-ink-muted">{copy.soilTypeLabel}</dt>
                   <dd className="font-medium text-ink text-right">{profile.soilType}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">রোপণের তারিখ</dt>
+                  <dt className="text-ink-muted">{copy.sowingDateLabel}</dt>
                   <dd className="font-medium text-ink text-right">
                     {profile.sowingDate}
                     {cropAge !== null && (
                       <span className="ml-1.5 text-[11px] px-2 py-0.5 rounded-full bg-sage text-forest">
-                        {cropAge} দিন
+                        {cropAge} {copy.daysUnit}
                       </span>
                     )}
                   </dd>
@@ -360,7 +419,7 @@ function DashboardContent() {
               </dl>
             ) : (
               <p className="text-xs text-ink-muted">
-                এখনও জমির তথ্য যোগ করা হয়নি। &ldquo;আমার খামার&rdquo; থেকে যুক্ত করুন।
+                {copy.noCropProfile}
               </p>
             )}
           </section>
@@ -381,10 +440,10 @@ function DashboardContent() {
             <div>
               <h2 className="text-base font-bold text-forest flex items-center gap-2">
                 <ShieldAlert className="h-4.5 w-4.5 text-gamcha" />
-                চক্রবাত সুরক্ষা কবচ
+                {copy.cycloneCardTitle}
               </h2>
               <p className="text-[11px] text-ink-muted mt-0.5">
-                Cyclone Memory Shield
+                {copy.cycloneCardSub}
               </p>
             </div>
             <MatiMascot
@@ -396,15 +455,18 @@ function DashboardContent() {
           <p className="text-xs font-medium text-ink leading-relaxed bg-white/80 rounded-xl border border-cream-border p-3">
             {weather
               ? weather.cycloneStatusBn
-              : "লাইভ আবহাওয়া যাচাইয়ের অপেক্ষায়..."}
+              : copy.awaitingWeather}
           </p>
 
           <p className="text-xs text-ink-muted mt-3">
-            সংরক্ষিত ঐতিহাসিক রেকর্ড:{" "}
-            <strong className="text-forest">{cycloneHistory.length}টি</strong>
+            {copy.historicalRecordsLabel}{" "}
+            <strong className="text-forest">
+              {cycloneHistory.length}
+              {copy.countSuffix}
+            </strong>
             {cycloneHistory.some((c) => c.source === "synthetic_demo") && (
               <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-harvest-soft text-harvest-dark">
-                নমুনা ইতিহাসসহ
+                {copy.includesSyntheticBadge}
               </span>
             )}
           </p>
@@ -413,7 +475,7 @@ function DashboardContent() {
             href="/cyclone-shield"
             className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-forest hover:text-leaf"
           >
-            প্রস্তুতি তালিকা ও তুলনা দেখুন <ArrowRight className="h-3.5 w-3.5" />
+            {copy.cycloneCardLink} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </section>
 
@@ -423,10 +485,10 @@ function DashboardContent() {
             <div>
               <h2 className="text-base font-bold text-forest flex items-center gap-2">
                 <Stethoscope className="h-4.5 w-4.5 text-leaf" />
-                ফসল স্মৃতি চিকিৎসক
+                {copy.doctorCardTitle}
               </h2>
               <p className="text-[11px] text-ink-muted mt-0.5">
-                Crop Memory Doctor
+                {copy.doctorCardSub}
               </p>
             </div>
             <MatiMascot mood="care" size={44} />
@@ -435,16 +497,17 @@ function DashboardContent() {
           {openSymptoms.length > 0 ? (
             <div className="rounded-xl bg-sage/50 border border-sage-border p-3 text-xs space-y-1">
               <p className="font-bold text-forest">
-                চলমান পর্যবেক্ষণ ({openSymptoms.length}টি)
+                {copy.openCasesLabel} ({openSymptoms.length}
+                {copy.countSuffix})
               </p>
               <p className="text-ink line-clamp-2">{openSymptoms[0].symptom}</p>
               <p className="text-[11px] text-leaf font-medium">
-                পরবর্তী খোঁজ: {openSymptoms[0].followUpDate}
+                {copy.nextCheckLabel}: {openSymptoms[0].followUpDate}
               </p>
             </div>
           ) : (
             <p className="text-xs text-ink-muted bg-cream rounded-xl border border-cream-border p-3">
-              এখন কোনো খোলা লক্ষণ নেই। পাতায় দাগ বা সমস্যা দেখলে এখানে নথিভুক্ত করুন।
+              {copy.noOpenCases}
             </p>
           )}
 
@@ -453,8 +516,8 @@ function DashboardContent() {
             className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-forest hover:text-leaf"
           >
             {openSymptoms.length > 0
-              ? "অবস্থা ভালো হয়েছে না খারাপ জানান"
-              : "নতুন লক্ষণ নথিভুক্ত করুন"}{" "}
+              ? copy.reportOutcomeLink
+              : copy.logSymptomLink}{" "}
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <Link
@@ -462,7 +525,7 @@ function DashboardContent() {
             className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-sage hover:bg-leaf hover:text-white text-forest px-3 py-2 text-xs font-bold transition"
           >
             <Camera className="h-3.5 w-3.5" />
-            মাটি ভিশন — ছবি দিয়ে পরীক্ষা করুন
+            {copy.matiVisionCta}
           </Link>
         </section>
 
@@ -472,10 +535,10 @@ function DashboardContent() {
             <div>
               <h2 className="text-base font-bold text-forest flex items-center gap-2">
                 <BrainCircuit className="h-4.5 w-4.5 text-forest" />
-                স্মৃতি কেন্দ্র (Geniffy)
+                {copy.memoryCardTitle}
               </h2>
               <p className="text-[11px] text-ink-muted mt-0.5">
-                মাটি আপনার সম্পর্কে কী মনে রেখেছে
+                {copy.memoryCardSub}
               </p>
             </div>
             <MatiMascot mood="remember" size={44} />
@@ -483,7 +546,7 @@ function DashboardContent() {
 
           <div className="rounded-xl bg-cream border border-cream-border p-3 text-xs space-y-1.5">
             <div className="flex justify-between">
-              <span className="text-ink-muted">Geniffy সংযোগ</span>
+              <span className="text-ink-muted">{copy.geniffyConnectionLabel}</span>
               <span
                 className={`font-semibold ${
                   memory?.connectionStatus === "connected"
@@ -496,22 +559,22 @@ function DashboardContent() {
                 }`}
               >
                 {memory?.connectionStatus === "connected"
-                  ? "সক্রিয়"
+                  ? copy.statusConnected
                   : memory?.connectionStatus === "error" || memoryError
-                    ? "সংযোগ ত্রুটি"
+                    ? copy.statusError
                     : memory?.connectionStatus === "not_configured"
-                      ? "Key অনুপস্থিত"
-                      : "যাচাই হচ্ছে..."}
+                      ? copy.statusMissingKey
+                      : copy.statusChecking}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-muted">সংরক্ষিত স্মৃতি</span>
+              <span className="text-ink-muted">{copy.savedMemoriesLabel}</span>
               <span className="font-bold text-forest">
                 {memoryError || memory?.listUnavailable ? "—" : (memory?.totalMemories ?? 0)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-muted">ডায়েরি এন্ট্রি</span>
+              <span className="text-ink-muted">{copy.diaryEntriesLabel}</span>
               <span className="font-bold text-forest">
                 {memory?.diaryEntries.length ?? 0}
               </span>
@@ -522,7 +585,7 @@ function DashboardContent() {
             href="/memory-centre"
             className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-forest hover:text-leaf"
           >
-            স্মৃতি দেখুন বা মুছুন (Forget Me) <ArrowRight className="h-3.5 w-3.5" />
+            {copy.memoryCardLink} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </section>
       </div>

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { MatiMascot } from "./MatiMascot";
 import { useFarm } from "./FarmProvider";
+import { useLanguage } from "./LanguageProvider";
 import { DEMO_FARMER_PRESETS } from "@/lib/demo-farmers";
 import { WEST_BENGAL_DISTRICTS, getDistrictById } from "@/lib/districts";
 
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { lang, setLang, copy } = useLanguage();
   const {
     session,
     registeredFarmers,
@@ -93,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen w-full">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-forest text-cream border-r border-forest-deep z-30">
-        <div className="p-5 border-b border-white/10">
+        <div className="p-5 border-b border-white/10 space-y-3">
           <Link href="/" className="flex items-center gap-3 group">
             <MatiMascot mood="happy" size={46} showBackdrop={true} />
             <div>
@@ -101,17 +103,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 KrishakBandhu <span className="text-harvest">AI</span>
               </p>
               <p className="text-[11px] text-cream/80 mt-0.5">
-                মাটির বন্ধু, কৃষকের সাথী।
+                {copy.tagline}
               </p>
             </div>
           </Link>
+          <LanguageToggle lang={lang} setLang={setLang} ariaLabel={copy.langToggleAria} />
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="প্রধান মেনু">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label={copy.mainMenuAria}>
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             const Icon = item.icon;
+            const primaryLabel = lang === "en" ? item.labelEn : item.labelBn;
+            const secondaryLabel = lang === "en" ? item.labelBn : item.labelEn;
             return (
               <Link
                 key={item.href}
@@ -124,13 +129,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon className="h-4.5 w-4.5 shrink-0" />
                 <div className="leading-tight">
-                  <div>{item.labelBn}</div>
+                  <div>{primaryLabel}</div>
                   <div
                     className={`text-[10px] ${
                       active ? "text-forest-deep/75" : "text-cream/55"
                     }`}
                   >
-                    {item.labelEn}
+                    {secondaryLabel}
                   </div>
                 </div>
               </Link>
@@ -151,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {session.farmerName}
                   </p>
                   <p className="text-[11px] text-cream/75 truncate">
-                    {activeDistrict?.nameBn}
+                    {lang === "en" ? activeDistrict?.nameEn : activeDistrict?.nameBn}
                   </p>
                   <p className="text-[10px] text-harvest/90 truncate">
                     Space: {session.farmerId}
@@ -163,11 +168,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setSwitcherOpen(true)}
                   className="flex-1 text-xs font-medium py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
                 >
-                  কৃষক বদলান
+                  {copy.switchFarmer}
                 </button>
                 <button
                   onClick={logout}
-                  title="লগ আউট"
+                  title={copy.signOutTitle}
                   className="p-1.5 rounded-lg bg-white/10 hover:bg-gamcha/80 text-cream transition cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -179,34 +184,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setSwitcherOpen(true)}
               className="w-full py-2.5 px-3 rounded-xl bg-harvest text-forest-deep text-sm font-semibold hover:brightness-95 transition cursor-pointer"
             >
-              কৃষক নির্বাচন করুন
+              {copy.selectFarmer}
             </button>
           )}
         </div>
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 bg-forest text-cream px-4 py-2.5 flex items-center justify-between shadow-sm">
-        <Link href="/" className="flex items-center gap-2.5">
+      <header className="lg:hidden sticky top-0 z-30 bg-forest text-cream px-4 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+        <Link href="/" className="flex items-center gap-2.5 min-w-0">
           <MatiMascot mood="happy" size={36} />
-          <div>
-            <p className="text-sm font-bold leading-tight text-white">
+          <div className="min-w-0">
+            <p className="text-sm font-bold leading-tight text-white truncate">
               KrishakBandhu <span className="text-harvest">AI</span>
             </p>
-            <p className="text-[10px] text-cream/80">মাটির বন্ধু, কৃষকের সাথী।</p>
+            <p className="text-[10px] text-cream/80 truncate">{copy.tagline}</p>
           </div>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <LanguageToggle lang={lang} setLang={setLang} ariaLabel={copy.langToggleAria} compact />
           <button
             onClick={() => setSwitcherOpen(true)}
-            className="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-white/15 text-white max-w-[120px] truncate cursor-pointer"
+            className="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-white/15 text-white max-w-[96px] truncate cursor-pointer"
           >
-            {session ? session.farmerName : "কৃষক"}
+            {session ? session.farmerName : copy.farmerShort}
           </button>
           <button
             onClick={() => setMobileMenuOpen((v) => !v)}
-            aria-label="মেনু খুলুন"
+            aria-label={copy.openMenuAria}
             className="p-2 rounded-lg bg-white/10 text-white cursor-pointer"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -235,6 +241,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const active =
                   item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
                 const Icon = item.icon;
+                const primaryLabel = lang === "en" ? item.labelEn : item.labelBn;
+                const secondaryLabel = lang === "en" ? item.labelBn : item.labelEn;
                 return (
                   <Link
                     key={item.href}
@@ -245,8 +253,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     }`}
                   >
                     <Icon className="h-4.5 w-4.5" />
-                    <span>{item.labelBn}</span>
-                    <span className="text-[11px] opacity-70 ml-auto">{item.labelEn}</span>
+                    <span>{primaryLabel}</span>
+                    <span className="text-[11px] opacity-70 ml-auto">{secondaryLabel}</span>
                   </Link>
                 );
               })}
@@ -265,7 +273,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="bg-harvest-soft border-b border-harvest/50 px-4 py-2.5 text-xs text-ink">
               <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="font-semibold text-harvest-dark">
-                  সেটআপ স্ট্যাটাস (সততা নোট):
+                  {copy.setupStatusTitle}
                 </span>
                 {configStatus.sessionSecretConfigured === false && (
                   <span className="text-gamcha font-medium">
@@ -285,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                 )}
                 <span className="text-leaf font-medium">
-                  • Open-Meteo লাইভ আবহাওয়া: সক্রিয় (কোনো key লাগে না)
+                  • {copy.weatherActiveNote}
                 </span>
               </div>
             </div>
@@ -299,14 +307,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {!session && !loading && (
                 <div className="mb-4 rounded-2xl border border-harvest/60 bg-harvest-soft/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <p className="text-xs sm:text-sm text-ink">
-                    তথ্য সংরক্ষণ ও ব্যক্তিগত <strong>Geniffy স্মৃতি</strong> ব্যবহার করতে প্রথমে একজন কৃষক নির্বাচন করুন।
+                    {copy.noSessionBanner}
                   </p>
                   <button
                     type="button"
                     onClick={() => setSwitcherOpen(true)}
                     className="self-start sm:self-auto shrink-0 rounded-xl bg-forest hover:bg-leaf text-white px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer"
                   >
-                    কৃষক নির্বাচন করুন
+                    {copy.selectFarmer}
                   </button>
                 </div>
               )}
@@ -319,8 +327,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {session && memory?.connectionStatus === "connected" && (
           <footer className="hidden lg:block w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-5 text-[11px] text-ink-muted">
             <p className="break-words">
-              সক্রিয় Geniffy Space: <code>{memory.spaceName}</code> • সংরক্ষিত স্মৃতি:{" "}
-              {memory.listUnavailable ? "—" : memory.totalMemories} • সব ডেমো রেকর্ড স্পষ্টভাবে নমুনা (Synthetic) হিসেবে চিহ্নিত।
+              {copy.activeSpaceLabel}: <code>{memory.spaceName}</code> • {copy.savedMemoriesLabel}:{" "}
+              {memory.listUnavailable ? "—" : memory.totalMemories} • {copy.demoFooterNote}
             </p>
           </footer>
         )}
@@ -333,6 +341,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             const Icon = item.icon;
+            const shortLabel =
+              lang === "en"
+                ? item.labelEn.split(" ")[0]
+                : item.labelBn.split(" ")[0];
             return (
               <Link
                 key={item.href}
@@ -342,7 +354,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="h-4.5 w-4.5" />
-                <span>{item.labelBn.split(" ")[0]}</span>
+                <span>{shortLabel}</span>
               </Link>
             );
           },
@@ -556,8 +568,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+function LanguageToggle({
+  lang,
+  setLang,
+  ariaLabel,
+  compact = false,
+}: {
+  lang: "bn" | "en";
+  setLang: (next: "bn" | "en") => void;
+  ariaLabel: string;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className={`inline-flex items-center rounded-lg border border-white/20 bg-forest-deep/60 p-0.5 ${
+        compact ? "text-[10px]" : "w-full text-[11px]"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setLang("bn")}
+        aria-pressed={lang === "bn"}
+        className={`${compact ? "px-1.5 py-1" : "flex-1 py-1"} rounded-md font-semibold transition cursor-pointer ${
+          lang === "bn"
+            ? "bg-harvest text-forest-deep"
+            : "text-cream/85 hover:text-white"
+        }`}
+      >
+        বাংলা
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang("en")}
+        aria-pressed={lang === "en"}
+        className={`${compact ? "px-1.5 py-1" : "flex-1 py-1"} rounded-md font-semibold transition cursor-pointer ${
+          lang === "en"
+            ? "bg-harvest text-forest-deep"
+            : "text-cream/85 hover:text-white"
+        }`}
+      >
+        EN
+      </button>
+    </div>
+  );
+}
+
 function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
   const { loginDemoFarmer, errorBanner } = useFarm();
+  const { lang, copy } = useLanguage();
   const [gateError, setGateError] = useState<string | null>(null);
 
   const handleDemoClick = async (farmerId: string) => {
@@ -575,16 +635,16 @@ function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
           <MatiMascot mood="welcome" size={120} />
           <div className="text-center sm:text-left">
             <span className="inline-block rounded-full bg-harvest-soft text-harvest-dark text-xs font-semibold px-3 py-1 mb-2">
-              Studio1 Buildathon 2026 • PS-04
+              {copy.welcomeBadge}
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold text-forest">
-              নমস্কার! আমি মাটি।
+              {copy.welcomeHeading}
             </h1>
             <p className="text-sm font-medium text-leaf mt-1">
-              মাটির বন্ধু, কৃষকের সাথী। — KrishakBandhu AI (কৃষকবন্ধু AI)
+              {copy.tagline} — KrishakBandhu AI (কৃষকবন্ধু AI)
             </p>
             <p className="text-sm text-ink-muted mt-3 leading-relaxed">
-              আমি আপনার জমির ফসল, আগের ঘূর্ণিঝড়ের ক্ষতি এবং পাতার সমস্যার ইতিহাস মনে রাখি, আর লাইভ Open-Meteo আবহাওয়ার সঙ্গে মিলিয়ে বাংলায় সহজ পরামর্শ দিই। শুরু করতে একটি নমুনা কৃষক বেছে নিন অথবা নিজের নতুন প্রোফাইল তৈরি করুন।
+              {copy.welcomeDesc}
             </p>
           </div>
         </div>
@@ -605,11 +665,11 @@ function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
                 className="text-left rounded-2xl border border-cream-border bg-white hover:border-leaf hover:bg-sage/40 p-4 transition shadow-xs cursor-pointer"
               >
                 <span className="text-[10px] font-semibold text-harvest-dark bg-harvest-soft px-2 py-0.5 rounded-full">
-                  নমুনা প্রোফাইল
+                  {copy.demoProfileBadge}
                 </span>
                 <p className="font-bold text-forest mt-2">{preset.profile.name}</p>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  {dist.nameBn} • {preset.profile.crop}
+                  {lang === "en" ? dist.nameEn : dist.nameBn} • {preset.profile.crop}
                 </p>
                 <p className="text-[11px] text-leaf mt-2 leading-snug">
                   {preset.taglineBn}
@@ -624,7 +684,7 @@ function WelcomeFarmerGate({ onOpenSwitcher }: { onOpenSwitcher: () => void }) {
             onClick={onOpenSwitcher}
             className="text-sm font-semibold text-forest underline underline-offset-4 hover:text-leaf cursor-pointer"
           >
-            অথবা সম্পূর্ণ নতুন খালি কৃষক প্রোফাইল তৈরি করুন →
+            {copy.createNewProfileLink}
           </button>
         </div>
       </div>

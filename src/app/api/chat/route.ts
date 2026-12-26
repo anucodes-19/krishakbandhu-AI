@@ -7,7 +7,10 @@ import {
   saveChatTurnToGeniffy,
 } from "@/lib/geniffy";
 import { fetchWeatherForDistrict } from "@/lib/weather";
-import { buildAskMatiSystemPrompt } from "@/lib/prompts";
+import {
+  buildAskMatiProvidedHistory,
+  buildAskMatiSystemPrompt,
+} from "@/lib/prompts";
 import { generateStructuredJson } from "@/lib/ai";
 import type { NextActionItem } from "@/lib/types";
 
@@ -61,8 +64,22 @@ export async function POST(req: Request) {
     const briefingUnavailable = geniffyOk
       ? Boolean(bundle?.briefingUnavailable)
       : true;
+    const listUnavailable = geniffyOk
+      ? Boolean(bundle?.listUnavailable)
+      : true;
     const openSymptoms = (bundle?.symptoms ?? []).filter((s) => s.status === "open");
     const cycloneHistory = bundle?.cycloneRecords ?? [];
+    const providedHistory = buildAskMatiProvidedHistory({
+      farmerId: session.farmerId,
+      farmer: bundle?.profile ?? null,
+      geniffyConfigured: geniffyOk,
+      briefingText,
+      briefingUnavailable,
+      listUnavailable,
+      retrievalError: bundle?.error ?? null,
+      openSymptoms,
+      cycloneHistory,
+    });
 
     const systemPrompt = buildAskMatiSystemPrompt({
       farmer: bundle?.profile ?? null,
@@ -86,6 +103,7 @@ export async function POST(req: Request) {
           code: aiRes.code,
           briefingUsed: briefingText,
           briefingUnavailable,
+          providedHistory,
         },
         { status: aiRes.code === "missing_key" ? 503 : 502 },
       );
@@ -108,6 +126,7 @@ export async function POST(req: Request) {
       nextAction,
       briefingUsed: briefingText,
       briefingUnavailable,
+      providedHistory,
       savedToGeniffy: geniffyOk,
       weatherSummary: weather
         ? `${weather.current.temperatureC}°C, ${weather.current.conditionBn}`

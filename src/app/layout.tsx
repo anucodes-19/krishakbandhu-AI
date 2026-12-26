@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Bengali, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { FarmProvider } from "@/components/FarmProvider";
+import { LanguageProvider } from "@/components/LanguageProvider";
 
 const notoBengali = Noto_Sans_Bengali({
   subsets: ["bengali", "latin"],
@@ -40,7 +41,9 @@ export default function RootLayout({
       className={`${notoBengali.variable} ${plusJakarta.variable}`}
     >
       <body className="font-sans antialiased bg-farm-canvas text-ink min-h-screen">
-        <FarmProvider>{children}</FarmProvider>
+        <LanguageProvider>
+          <FarmProvider>{children}</FarmProvider>
+        </LanguageProvider>
       </body>
     </html>
   );
