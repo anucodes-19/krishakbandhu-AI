@@ -207,6 +207,18 @@ export interface CropVisionAnalysis {
   };
 }
 
+export interface VisionRecalledContext {
+  selectedPlot: string;
+  briefingText: string;
+  briefingUnavailable: boolean;
+  listUnavailable: boolean;
+  matchingSymptoms: CropSymptomRecord[];
+  otherSymptoms: CropSymptomRecord[];
+  matchingCyclones: CycloneDamageRecord[];
+  otherCyclones: CycloneDamageRecord[];
+  diaryEntries: DiaryEntry[];
+}
+
 export type GeniffyConnectionStatus =
   | "connected"
   | "error"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Send,
   RotateCcw,
@@ -9,11 +9,62 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Mic,
+  MicOff,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { MatiMascot } from "@/components/MatiMascot";
 import { useFarm } from "@/components/FarmProvider";
+import { useLanguage } from "@/components/LanguageProvider";
+import {
+  getSpeechLocale,
+  mapSpeechError,
+  mergeRecognizedTranscript,
+} from "@/lib/i18n";
 import type { ChatMessage, NextActionItem } from "@/lib/types";
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  [index: number]: { transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+type VoiceStatus = "idle" | "listening" | "stopped" | "error";
 
 const QUICK_PROMPTS = [
   "আজ আমার জমিতে কী কাজ করা সবচেয়ে জরুরি?",
@@ -32,15 +83,138 @@ export default function AskMatiPage() {
 
 function AskMatiContent() {
   const { session, memory, weather, refreshMemory, configStatus } = useFarm();
+  const { lang, copy } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedMemoryId, setExpandedMemoryId] = useState<string | null>(null);
 
+  // Ephemeral Web Speech API state — zero audio is recorded or saved.
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const manualStopRef = useRef(false);
+  const hadVoiceErrorRef = useRef(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
+  const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
+  const [interimTranscript, setInterimTranscript] = useState("");
+
+  const stopVoiceRecognition = (fromUser = false) => {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    if (fromUser) manualStopRef.current = true;
+    try {
+      rec.stop();
+    } catch {
+      // Ignore if recognition already stopped.
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      const rec = recognitionRef.current;
+      if (rec) {
+        try {
+          rec.abort();
+        } catch {
+          // Ignore cleanup errors.
+        }
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
+
+  // If the user switches Bengali/English while listening, stop so the next tap uses the new locale.
+  useEffect(() => {
+    if (voiceStatus === "listening") {
+      stopVoiceRecognition(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
+
+  const handleToggleMic = () => {
+    if (voiceStatus === "listening") {
+      stopVoiceRecognition(true);
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setVoiceStatus("error");
+      setVoiceMessage(mapSpeechError("unsupported", lang));
+      return;
+    }
+
+    manualStopRef.current = false;
+    hadVoiceErrorRef.current = false;
+    setInterimTranscript("");
+    setVoiceMessage(null);
+
+    try {
+      // Request microphone access ONLY inside this button click handler.
+      const rec = new Ctor();
+      rec.lang = getSpeechLocale(lang);
+      rec.interimResults = true;
+      rec.continuous = false;
+
+      rec.onstart = () => {
+        setVoiceStatus("listening");
+        setVoiceMessage(copy.micListening);
+      };
+
+      rec.onresult = (event) => {
+        let finalChunk = "";
+        let interimChunk = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result?.[0]?.transcript ?? "";
+          if (result.isFinal) {
+            finalChunk += ` ${text}`;
+          } else {
+            interimChunk += ` ${text}`;
+          }
+        }
+        if (finalChunk.trim()) {
+          setInput((prev) => mergeRecognizedTranscript(prev, finalChunk));
+        }
+        setInterimTranscript(interimChunk.trim());
+      };
+
+      rec.onerror = (event) => {
+        hadVoiceErrorRef.current = true;
+        setInterimTranscript("");
+        const code = event?.error ?? "unknown";
+        setVoiceStatus(code === "aborted" && manualStopRef.current ? "stopped" : "error");
+        setVoiceMessage(
+          code === "aborted" && manualStopRef.current
+            ? copy.micStopped
+            : mapSpeechError(code, lang),
+        );
+      };
+
+      rec.onend = () => {
+        recognitionRef.current = null;
+        setInterimTranscript("");
+        if (!hadVoiceErrorRef.current) {
+          setVoiceStatus("stopped");
+          setVoiceMessage(copy.micStopped);
+        }
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setVoiceStatus("error");
+      setVoiceMessage(mapSpeechError("unknown", lang));
+    }
+  };
+
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    if (voiceStatus === "listening") {
+      stopVoiceRecognition(true);
+    }
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -100,9 +274,15 @@ function AskMatiContent() {
 
   // Clears ONLY local visible chat messages so judges can verify Geniffy persistence across sessions.
   const startNewSession = () => {
+    if (voiceStatus === "listening") {
+      stopVoiceRecognition(true);
+    }
     setMessages([]);
     setError(null);
     setExpandedMemoryId(null);
+    setVoiceStatus("idle");
+    setVoiceMessage(null);
+    setInterimTranscript("");
   };
 
   return (
@@ -113,10 +293,10 @@ function AskMatiContent() {
           <MatiMascot mood={sending ? "thinking" : "welcome"} size={60} />
           <div>
             <h1 className="text-xl font-bold text-forest">
-              মাটিকে জিজ্ঞেস করুন (Ask Mati)
+              {copy.askMatiTitle}
             </h1>
             <p className="text-xs text-ink-muted mt-0.5">
-              প্রতিটি উত্তরের আগে Geniffy <code>briefing()</code> কল করে আপনার পুরনো স্মৃতি ও লাইভ Open-Meteo আবহাওয়া মিলিয়ে বাংলায় পরামর্শ দেয়।
+              {copy.askMatiSubtitle}
             </p>
           </div>
         </div>
@@ -124,10 +304,10 @@ function AskMatiContent() {
         <button
           onClick={startNewSession}
           className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-xl border border-leaf/40 bg-sage/60 hover:bg-sage px-3.5 py-2 text-xs font-semibold text-forest transition cursor-pointer"
-          title="চ্যাট মুছে নতুন সেশন শুরু করুন — Geniffy স্মৃতি অক্ষুণ্ণ থাকবে!"
+          title={copy.newSessionTitle}
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          নতুন সেশন শুরু করুন
+          {copy.newSessionBtn}
         </button>
       </div>
 
@@ -271,29 +451,81 @@ function AskMatiContent() {
         </div>
 
         {/* Input Form */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendMessage(input);
-          }}
-          className="border-t border-cream-border bg-white rounded-b-2xl p-3 flex items-center gap-2.5"
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="বাংলায় প্রশ্ন বা খামারের নতুন খবর লিখুন (যেমন: আজ জমির পাতায় দাগ বেড়েছে)..."
-            className="flex-1 rounded-xl border border-cream-border bg-cream/60 px-4 py-2.5 text-sm focus:outline-none focus:border-leaf"
-            disabled={sending}
-          />
-          <button
-            type="submit"
-            disabled={sending || !input.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-forest hover:bg-leaf text-white px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+        <div className="border-t border-cream-border bg-white rounded-b-2xl p-3 space-y-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage(input);
+            }}
+            className="flex items-center gap-2"
           >
-            <Send className="h-4 w-4" />
-            <span className="hidden sm:inline">পাঠান</span>
-          </button>
-        </form>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={copy.askMatiInputPlaceholder}
+              className="flex-1 min-w-0 rounded-xl border border-cream-border bg-cream/60 px-4 py-2.5 text-sm focus:outline-none focus:border-leaf"
+              disabled={sending}
+            />
+            <button
+              type="button"
+              onClick={handleToggleMic}
+              disabled={sending}
+              aria-pressed={voiceStatus === "listening"}
+              aria-label={
+                voiceStatus === "listening" ? copy.micStopLabel : copy.micStartLabel
+              }
+              title={
+                voiceStatus === "listening" ? copy.micStopLabel : copy.micStartLabel
+              }
+              className={`shrink-0 inline-flex items-center justify-center rounded-xl px-3 py-2.5 text-sm font-semibold transition disabled:opacity-50 cursor-pointer border ${
+                voiceStatus === "listening"
+                  ? "bg-gamcha text-white border-gamcha animate-pulse"
+                  : "bg-sage/70 hover:bg-sage text-forest border-sage-border"
+              }`}
+            >
+              {voiceStatus === "listening" ? (
+                <MicOff className="h-4.5 w-4.5" />
+              ) : (
+                <Mic className="h-4.5 w-4.5" />
+              )}
+            </button>
+            <button
+              type="submit"
+              disabled={sending || !input.trim()}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-forest hover:bg-leaf text-white px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="h-4 w-4" />
+              <span className="hidden sm:inline">{copy.sendBtn}</span>
+            </button>
+          </form>
+
+          {/* Voice status feedback (never stores audio) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1">
+            {voiceMessage ? (
+              <p
+                role="status"
+                aria-live="polite"
+                className={
+                  voiceStatus === "error"
+                    ? "text-gamcha font-medium"
+                    : voiceStatus === "listening"
+                      ? "text-leaf font-semibold"
+                      : "text-ink-muted font-medium"
+                }
+              >
+                {voiceMessage}
+                {interimTranscript
+                  ? ` (${copy.micInterimPrefix} “${interimTranscript}”)`
+                  : ""}
+              </p>
+            ) : (
+              <p className="text-ink-muted">{copy.micPrivacyNote}</p>
+            )}
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-forest/75">
+              {getSpeechLocale(lang)}
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -8,7 +8,10 @@ import {
   saveVisionScanToGeniffy,
 } from "@/lib/geniffy";
 import { fetchWeatherForDistrict } from "@/lib/weather";
-import { buildMatiVisionSystemPrompt } from "@/lib/prompts";
+import {
+  buildMatiVisionSystemPrompt,
+  prioritizeVisionHistory,
+} from "@/lib/prompts";
 import { generateStructuredJson } from "@/lib/ai";
 import { getTodayIso } from "@/lib/dates";
 import {
@@ -17,7 +20,7 @@ import {
   validateVisionUpload,
   type RawVisionModelOutput,
 } from "@/lib/vision";
-import type { CropVisionRecord } from "@/lib/types";
+import type { CropVisionRecord, VisionRecalledContext } from "@/lib/types";
 
 const deleteSchema = z.object({
   scanId: z.string().min(3).max(80),
@@ -103,6 +106,9 @@ export async function POST(req: Request) {
     const briefingUnavailable = geniffyOk
       ? Boolean(bundle?.briefingUnavailable)
       : true;
+    const listUnavailable = geniffyOk
+      ? Boolean(bundle?.listUnavailable)
+      : true;
 
     const crop = cropInput || bundle?.profile?.crop || "অনির্ধারিত ফসল";
     const plot = plotInput || bundle?.profile?.plotName || "প্রধান জমি";
@@ -113,12 +119,29 @@ export async function POST(req: Request) {
         null
       : null;
 
-    if (compareToScanId && !previousRecord && geniffyOk && !briefingUnavailable) {
+    if (compareToScanId && !previousRecord && geniffyOk && !listUnavailable) {
       return NextResponse.json(
         { error: "তুলনার জন্য নির্বাচিত আগের ছবির রেকর্ড পাওয়া যায়নি।" },
         { status: 404 },
       );
     }
+
+    const symptoms = bundle?.symptoms ?? [];
+    const cycloneRecords = bundle?.cycloneRecords ?? [];
+    const diaryEntries = bundle?.diaryEntries ?? [];
+    const prioritizedHistory = prioritizeVisionHistory({
+      selectedPlot: plot,
+      symptoms,
+      cycloneRecords,
+      diaryEntries,
+    });
+    const recalledContext: VisionRecalledContext = {
+      selectedPlot: plot,
+      briefingText,
+      briefingUnavailable,
+      listUnavailable,
+      ...prioritizedHistory,
+    };
 
     const systemPrompt = buildMatiVisionSystemPrompt({
       farmer: bundle?.profile ?? null,
@@ -128,6 +151,9 @@ export async function POST(req: Request) {
       briefingText,
       briefingUnavailable,
       weather,
+      symptoms,
+      cycloneRecords,
+      diaryEntries,
       previousScan: previousRecord?.analysis
         ? {
             date: previousRecord.date,
@@ -209,6 +235,8 @@ export async function POST(req: Request) {
       savedToGeniffy,
       saveError,
       briefingUnavailable,
+      listUnavailable,
+      recalledContext,
       rawPhotoStored: false,
     });
   } catch (err) {

@@ -1,4 +1,10 @@
-import type { CycloneDamageRecord, CropSymptomRecord, FarmerProfile, WeatherSnapshot } from "./types";
+import type {
+  CropSymptomRecord,
+  CycloneDamageRecord,
+  DiaryEntry,
+  FarmerProfile,
+  WeatherSnapshot,
+} from "./types";
 import { formatWeatherForPrompt } from "./weather";
 
 export function getTodayIso(): string {
@@ -172,6 +178,113 @@ STRICT RULES:
 Include 4 to 6 items.`;
 }
 
+const MAX_VISION_SYMPTOMS = 10;
+const MAX_VISION_CYCLONES = 8;
+const MAX_VISION_DIARY_ENTRIES = 10;
+
+function normalizePlotName(plot: string | undefined): string {
+  return (plot ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function doesPlotMatch(
+  recordPlot: string | undefined,
+  selectedPlot: string | undefined,
+): boolean {
+  const a = normalizePlotName(recordPlot);
+  const b = normalizePlotName(selectedPlot);
+  if (!a || !b) return false;
+  return a === b;
+}
+
+function sortNewestFirst<T extends { date: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * Splits farm history strictly by exact normalized plot match where the record
+ * schema supports a `plot` field. Diary entries have no `plot` field, so they
+ * are kept separate and never attributed to the selected plot.
+ */
+export function prioritizeVisionHistory(params: {
+  selectedPlot: string;
+  symptoms?: CropSymptomRecord[];
+  cycloneRecords?: CycloneDamageRecord[];
+  diaryEntries?: DiaryEntry[];
+}): {
+  matchingSymptoms: CropSymptomRecord[];
+  otherSymptoms: CropSymptomRecord[];
+  matchingCyclones: CycloneDamageRecord[];
+  otherCyclones: CycloneDamageRecord[];
+  diaryEntries: DiaryEntry[];
+} {
+  const sortedSymptoms = sortNewestFirst(params.symptoms ?? []);
+  const matchingSymptomsAll = sortedSymptoms.filter((s) =>
+    doesPlotMatch(s.plot, params.selectedPlot),
+  );
+  const otherSymptomsAll = sortedSymptoms.filter(
+    (s) => !doesPlotMatch(s.plot, params.selectedPlot),
+  );
+  // Matching-plot records always take priority inside the cap.
+  const matchingSymptoms = matchingSymptomsAll.slice(0, MAX_VISION_SYMPTOMS);
+  const otherSymptoms = otherSymptomsAll.slice(
+    0,
+    Math.max(0, MAX_VISION_SYMPTOMS - matchingSymptoms.length),
+  );
+
+  const sortedCyclones = sortNewestFirst(params.cycloneRecords ?? []);
+  const matchingCyclonesAll = sortedCyclones.filter((c) =>
+    doesPlotMatch(c.plot, params.selectedPlot),
+  );
+  const otherCyclonesAll = sortedCyclones.filter(
+    (c) => !doesPlotMatch(c.plot, params.selectedPlot),
+  );
+  const matchingCyclones = matchingCyclonesAll.slice(0, MAX_VISION_CYCLONES);
+  const otherCyclones = otherCyclonesAll.slice(
+    0,
+    Math.max(0, MAX_VISION_CYCLONES - matchingCyclones.length),
+  );
+
+  const diaryEntries = sortNewestFirst(params.diaryEntries ?? []).slice(
+    0,
+    MAX_VISION_DIARY_ENTRIES,
+  );
+
+  return {
+    matchingSymptoms,
+    otherSymptoms,
+    matchingCyclones,
+    otherCyclones,
+    diaryEntries,
+  };
+}
+
+function formatVisionSymptomLine(s: CropSymptomRecord): string {
+  const originTag =
+    s.source === "synthetic_demo" ? "SYNTHETIC DEMO" : "farmer reported";
+  const outcomePart = s.outcomeNotes
+    ? ` | Outcome (${s.outcomeDate || "date unknown"}): ${s.outcomeNotes}`
+    : "";
+  return `- [${s.date}] ${s.crop} (plot: "${s.plot}") [${originTag}]: ${s.symptom} | Severity: ${s.severity} | Reported treatment: ${s.reportedTreatment || "none reported"} | Status: ${s.status} | Follow-up: ${s.followUpDate}${outcomePart}`;
+}
+
+function formatVisionCycloneLine(c: CycloneDamageRecord): string {
+  const originTag =
+    c.source === "synthetic_demo" ? "SYNTHETIC DEMO HISTORY" : "farmer reported";
+  const pct =
+    c.damagePercent !== undefined ? ` | Est. damage: ${c.damagePercent}%` : "";
+  const recovery = c.recoveryNotes ? ` | Recovery: ${c.recoveryNotes}` : "";
+  return `- [${c.date}] ${c.eventName} (plot: "${c.plot}", crop: ${c.crop}) [${originTag}]: ${c.damageSummary}${pct}${recovery}`;
+}
+
+function formatVisionDiaryLine(d: DiaryEntry): string {
+  const originTag =
+    d.source === "synthetic_demo" ? "SYNTHETIC DEMO" : "farmer reported";
+  const inputPart = d.inputUsed
+    ? ` | Input reported: ${d.inputUsed}`
+    : " | Input reported: none";
+  return `- [${d.date}] (${d.type}) [${originTag}] ${d.title}: ${d.details}${inputPart}`;
+}
+
 export function buildMatiVisionSystemPrompt(params: {
   farmer: FarmerProfile | null;
   crop: string;
@@ -180,6 +293,9 @@ export function buildMatiVisionSystemPrompt(params: {
   briefingText: string;
   briefingUnavailable?: boolean;
   weather: WeatherSnapshot | null;
+  symptoms?: CropSymptomRecord[];
+  cycloneRecords?: CycloneDamageRecord[];
+  diaryEntries?: DiaryEntry[];
   previousScan?: {
     date: string;
     crop: string;
@@ -189,6 +305,36 @@ export function buildMatiVisionSystemPrompt(params: {
     suspectedCausesBn: string[];
   } | null;
 }): string {
+  const prioritized = prioritizeVisionHistory({
+    selectedPlot: params.plot,
+    symptoms: params.symptoms,
+    cycloneRecords: params.cycloneRecords,
+    diaryEntries: params.diaryEntries,
+  });
+
+  const matchingSymptomsBlock =
+    prioritized.matchingSymptoms.length > 0
+      ? prioritized.matchingSymptoms.map(formatVisionSymptomLine).join("\n")
+      : `None matching selected plot "${params.plot}".`;
+  const otherSymptomsBlock =
+    prioritized.otherSymptoms.length > 0
+      ? prioritized.otherSymptoms.map(formatVisionSymptomLine).join("\n")
+      : "None.";
+
+  const matchingCyclonesBlock =
+    prioritized.matchingCyclones.length > 0
+      ? prioritized.matchingCyclones.map(formatVisionCycloneLine).join("\n")
+      : `None matching selected plot "${params.plot}".`;
+  const otherCyclonesBlock =
+    prioritized.otherCyclones.length > 0
+      ? prioritized.otherCyclones.map(formatVisionCycloneLine).join("\n")
+      : "None.";
+
+  const diaryBlock =
+    prioritized.diaryEntries.length > 0
+      ? prioritized.diaryEntries.map(formatVisionDiaryLine).join("\n")
+      : "No farm diary entries stored.";
+
   const prevBlock = params.previousScan
     ? `PREVIOUS SAVED AI VISUAL OBSERVATION (ORIGINAL PHOTO IS NOT STORED / NOT AVAILABLE):
 - Previous Scan Date: ${params.previousScan.date}
@@ -206,6 +352,23 @@ Current Submission (farmer-reported): Crop "${params.crop}", Plot "${params.plot
 ===== GENIFFY BRIEFING (previous farm context) =====
 ${params.briefingUnavailable ? "(Geniffy briefing temporarily unavailable — do NOT assume no prior history exists.)" : params.briefingText || "(No prior memories saved yet.)"}
 
+===== STRUCTURED CROP SYMPTOM RECORDS (from Geniffy /farm/symptoms.json) =====
+MATCHING SELECTED PLOT ("${params.plot}"):
+${matchingSymptomsBlock}
+
+OTHER PLOTS / PLOT NOT MATCHING (keep separate — do NOT attribute to "${params.plot}"):
+${otherSymptomsBlock}
+
+===== STRUCTURED CYCLONE DAMAGE RECORDS (from Geniffy /farm/cyclones.json) =====
+MATCHING SELECTED PLOT ("${params.plot}"):
+${matchingCyclonesBlock}
+
+OTHER PLOTS / PLOT NOT MATCHING (keep separate — do NOT attribute to "${params.plot}"):
+${otherCyclonesBlock}
+
+===== FARM DIARY ENTRIES (from Geniffy /farm/diary.json; NO plot field stored — farmer-wide history, do NOT assign to "${params.plot}" unless explicitly stated in the entry text) =====
+${diaryBlock}
+
 ${prevBlock}
 
 ${formatWeatherForPrompt(params.weather)}
@@ -219,8 +382,9 @@ ${formatWeatherForPrompt(params.weather)}
    - "suspectedCausesBn": cautious POSSIBLE causes only (e.g., possible nutrient stress, moisture/humidity stress, possible fungal/pest pressure) — NEVER a definitive disease diagnosis.
 5. NEVER prescribe specific chemical pesticides, fungicides, brand names, or chemical dosages. Give safe observation/field-hygiene advice and explain when a local Block Agriculture Officer / KVK expert should inspect the crop in person.
 6. If a previous saved AI visual observation is provided, compare the NEW photo against those written observations ONLY (remember: you do NOT have the original photo). Clearly distinguish *visual differences* from *confirmed improvement or deterioration*. Use statusAssessment: "possible_improvement" | "possible_worsening" | "no_clear_change" | "inconclusive".
-7. Keep Bengali simple, warm, short, and easy for small farmers with minimal reading ability. Provide a short plain English summaryEn too.
-8. Return STRICT JSON ONLY (no markdown fences):
+7. Ground context carefully in retrieved farm history: prioritize records matching selected plot "${params.plot}" when relevant (e.g., prior symptom, reported treatment, or storm damage). Do NOT attribute records from other plots or plot-less diary entries to "${params.plot}" unless explicitly stated. NEVER invent treatments, sprays, or plot matches. Distinguish SYNTHETIC DEMO historical records from farmer-reported facts.
+8. Keep Bengali simple, warm, short, and easy for small farmers with minimal reading ability. Provide a short plain English summaryEn too.
+9. Return STRICT JSON ONLY (no markdown fences):
 {
   "imageQuality": "good" | "fair" | "poor",
   "imageQualityReasonBn": "short Bengali reason",
